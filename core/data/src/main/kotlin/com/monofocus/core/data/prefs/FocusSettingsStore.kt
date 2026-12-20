@@ -2,6 +2,7 @@ package com.monofocus.core.data.prefs
 
 import com.monofocus.core.model.BlockMode
 import com.monofocus.core.model.BlockTarget
+import com.monofocus.core.model.OperationMode
 import kotlinx.coroutines.flow.Flow
 
 data class FocusSettings(
@@ -18,6 +19,8 @@ data class FocusSettings(
     val rootSuspendTikTok: Boolean = false,
     val rootUidFirewallTikTok: Boolean = false,
     val statsCooldownSeconds: Int = 15,
+    val operationMode: OperationMode = OperationMode.NON_ROOT,
+    val operationModeSelected: Boolean = false,
 )
 
 interface FocusSettingsStore {
@@ -31,4 +34,5 @@ interface FocusSettingsStore {
     suspend fun setRootSuspendTikTok(enabled: Boolean)
     suspend fun setRootUidFirewallTikTok(enabled: Boolean)
     suspend fun setStatsCooldownSeconds(seconds: Int)
+    suspend fun setOperationMode(mode: OperationMode)
 }

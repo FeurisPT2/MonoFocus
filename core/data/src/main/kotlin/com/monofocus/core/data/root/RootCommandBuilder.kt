@@ -1,5 +1,7 @@
 package com.monofocus.core.data.root
 
+import com.monofocus.core.model.RootManagerType
+
 /**
  * Pure Kotlin shell command builder for root enforcement actions.
  * Strictly validates package names and UIDs to prevent command injection.
@@ -12,7 +14,9 @@ object RootCommandBuilder {
     const val MAGISK_CONFIG_DIR = "/data/adb/monofocus"
     const val MAGISK_CONFIG_FILE = "$MAGISK_CONFIG_DIR/config.env"
     const val MAGISK_MODULE_DIR = "/data/adb/modules/monofocus"
+    const val MAGISK_UPDATE_MODULE_DIR = "/data/adb/modules_update/monofocus"
     const val MAGISK_APPLY_SCRIPT = "$MAGISK_MODULE_DIR/apply_hosts.sh"
+    const val MAGISK_FALLBACK_APPLY_SCRIPT = "$MAGISK_CONFIG_DIR/apply_hosts.sh"
 
     fun validatePackageName(packageName: String): String {
         require(packageName.isNotBlank() && PACKAGE_REGEX.matches(packageName)) {
@@ -85,7 +89,26 @@ object RootCommandBuilder {
         return listOf(
             "mkdir -p $MAGISK_CONFIG_DIR",
             "printf 'HOSTS_ENABLED=%s\\nBLOCK_ACTIVE=%s\\n' '$enabledVal' '$activeVal' > $MAGISK_CONFIG_FILE",
-            "if [ -x $MAGISK_APPLY_SCRIPT ]; then sh $MAGISK_APPLY_SCRIPT; fi",
+            "if [ -x $MAGISK_APPLY_SCRIPT ]; then sh $MAGISK_APPLY_SCRIPT; elif [ -x $MAGISK_FALLBACK_APPLY_SCRIPT ]; then sh $MAGISK_FALLBACK_APPLY_SCRIPT; fi",
         )
+    }
+
+    fun buildDetectRootManagerCommand(): String =
+        "if command -v ksud >/dev/null 2>&1 || [ -x /data/adb/ksud ]; then echo KERNELSU; " +
+            "elif command -v apd >/dev/null 2>&1 || [ -x /data/adb/apd ]; then echo APATCH; " +
+            "elif command -v magisk >/dev/null 2>&1 || [ -x /sbin/magisk ] || [ -x /debug_ramdisk/magisk ]; then echo MAGISK; " +
+            "elif [ -d /data/adb/ksu ]; then echo KERNELSU; " +
+            "elif [ -d /data/adb/ap ]; then echo APATCH; " +
+            "elif [ -d /data/adb/magisk ]; then echo MAGISK; " +
+            "else echo GENERIC_SU; fi"
+
+    fun parseRootManagerOutput(lines: List<String>): RootManagerType {
+        val tag = lines.firstNotNullOfOrNull { it.trim().takeIf(String::isNotEmpty) }
+        return when (tag) {
+            "KERNELSU" -> RootManagerType.KERNELSU
+            "APATCH" -> RootManagerType.APATCH
+            "MAGISK" -> RootManagerType.MAGISK
+            else -> RootManagerType.GENERIC_SU
+        }
     }
 }

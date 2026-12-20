@@ -4,6 +4,7 @@ import com.monofocus.core.data.repository.FocusConfigRepository
 import com.monofocus.core.data.root.RootBridge
 import com.monofocus.core.model.BlockTarget
 import com.monofocus.core.model.FocusConfig
+import com.monofocus.core.model.OperationMode
 import com.monofocus.core.policy.BlockPolicyEvaluator
 import java.time.LocalDateTime
 
@@ -13,7 +14,7 @@ import java.time.LocalDateTime
  */
 class ScheduleTransitionCoordinator(
     private val configRepository: FocusConfigRepository,
-    private val alarmScheduler: ScheduleAlarmScheduler,
+    private val alarmScheduler: ScheduleAlarmScheduler?,
     private val policyEvaluator: BlockPolicyEvaluator,
     private val rootBridge: RootBridge,
 ) {
@@ -22,7 +23,8 @@ class ScheduleTransitionCoordinator(
     suspend fun resyncAll(): ScheduleAlarmResult {
         val config: FocusConfig = configRepository.syncNow(notifyListener = false)
         syncRootEnforcement(config)
-        return alarmScheduler.scheduleNextTransition(config.schedules)
+        return alarmScheduler?.scheduleNextTransition(config.schedules)
+            ?: ScheduleAlarmResult.NoUpcomingTransition
     }
 
     suspend fun syncRootEnforcement(
@@ -30,6 +32,19 @@ class ScheduleTransitionCoordinator(
         now: LocalDateTime = LocalDateTime.now(),
     ) {
         if (!rootBridge.isRootAvailable()) return
+
+        if (config.operationMode == OperationMode.NON_ROOT) {
+            if (config.operationModeSelected) {
+                if (rootBridge.isAnyTikTokSuspended()) {
+                    rootBridge.setTikTokSuspended(false)
+                }
+                rootBridge.setTikTokUidFirewall(false)
+                if (rootBridge.isMagiskModuleInstalled()) {
+                    rootBridge.syncMagiskHostsState(hostsEnabled = false, blockActive = false)
+                }
+            }
+            return
+        }
 
         val tikTokBlockedNow = policyEvaluator.isTargetBlocked(BlockTarget.TIKTOK, config, now)
         rootBridge.setTikTokSuspended(config.rootSuspendTikTok && tikTokBlockedNow)

@@ -1,6 +1,6 @@
 id=monofocus
 name=MonoFocus Systemless Hosts & Root Companion
-version=v0.1.2
-versionCode=3
+version=v0.1.3
+versionCode=4
 author=MonoFocus
-description=Auto-installs signed MonoFocus APK and applies dynamic bind-mount hosts blocking for TikTok/Douyin (AdAway-compatible, instant toggle) plus emergency TikTok unsuspend action.
+description=Auto-installs signed MonoFocus APK with Hot Install support (KernelSU native + live activation on Magisk/APatch) and applies dynamic bind-mount hosts blocking for TikTok/Douyin (AdAway-compatible, instant toggle) plus emergency TikTok unsuspend action.

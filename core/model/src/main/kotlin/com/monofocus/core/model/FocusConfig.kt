@@ -17,4 +17,6 @@ data class FocusConfig(
     val rootSuspendTikTok: Boolean = false,
     val rootUidFirewallTikTok: Boolean = false,
     val schedules: List<ScheduleRule> = emptyList(),
+    val operationMode: OperationMode = OperationMode.NON_ROOT,
+    val operationModeSelected: Boolean = false,
 )

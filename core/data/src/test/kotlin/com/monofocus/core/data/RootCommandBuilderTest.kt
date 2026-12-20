@@ -1,6 +1,7 @@
 package com.monofocus.core.data
 
 import com.monofocus.core.data.root.RootCommandBuilder
+import com.monofocus.core.model.RootManagerType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -52,6 +53,38 @@ class RootCommandBuilderTest {
 
         val sync = RootCommandBuilder.buildSyncMagiskConfigCommands(hostsEnabled = true, blockActive = false)
         assertTrue(sync.any { "HOSTS_ENABLED=%s" in it && "'1'" in it && "'0'" in it })
-        assertTrue(sync.any { "apply_hosts.sh" in it })
+        assertTrue(
+            sync.any {
+                RootCommandBuilder.MAGISK_APPLY_SCRIPT in it &&
+                    RootCommandBuilder.MAGISK_FALLBACK_APPLY_SCRIPT in it
+            },
+        )
+    }
+
+    @Test
+    fun detectsRootManagerTypeFromShellOutput() {
+        assertEquals(
+            RootManagerType.KERNELSU,
+            RootCommandBuilder.parseRootManagerOutput(listOf("", "KERNELSU")),
+        )
+        assertEquals(
+            RootManagerType.APATCH,
+            RootCommandBuilder.parseRootManagerOutput(listOf("APATCH")),
+        )
+        assertEquals(
+            RootManagerType.MAGISK,
+            RootCommandBuilder.parseRootManagerOutput(listOf("MAGISK")),
+        )
+        assertEquals(
+            RootManagerType.GENERIC_SU,
+            RootCommandBuilder.parseRootManagerOutput(emptyList()),
+        )
+        assertEquals(
+            RootManagerType.GENERIC_SU,
+            RootCommandBuilder.parseRootManagerOutput(listOf("UNKNOWN")),
+        )
+
+        val detectCmd = RootCommandBuilder.buildDetectRootManagerCommand()
+        assertTrue("ksud" in detectCmd && "apd" in detectCmd && "magisk" in detectCmd)
     }
 }

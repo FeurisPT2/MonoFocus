@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.monofocus.core.model.BlockMode
 import com.monofocus.core.model.BlockTarget
+import com.monofocus.core.model.OperationMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -39,6 +40,8 @@ class FocusPreferencesDataSource(
             rootUidFirewallTikTok = prefs[KEY_ROOT_UID_FIREWALL_TIKTOK] ?: false,
             statsCooldownSeconds = (prefs[KEY_STATS_COOLDOWN_SEC] ?: DEFAULT_STATS_COOLDOWN_SEC)
                 .coerceIn(MIN_STATS_COOLDOWN_SEC, MAX_STATS_COOLDOWN_SEC),
+            operationMode = decodeOperationMode(prefs[KEY_OPERATION_MODE]),
+            operationModeSelected = prefs[KEY_OPERATION_MODE_SELECTED] ?: false,
         )
     }
 
@@ -83,6 +86,13 @@ class FocusPreferencesDataSource(
         }
     }
 
+    override suspend fun setOperationMode(mode: OperationMode) {
+        dataStore.edit { prefs ->
+            prefs[KEY_OPERATION_MODE] = mode.name
+            prefs[KEY_OPERATION_MODE_SELECTED] = true
+        }
+    }
+
     private fun modeKeyFor(target: BlockTarget): Preferences.Key<String> = when (target) {
         BlockTarget.YOUTUBE_SHORTS -> KEY_MODE_YOUTUBE
         BlockTarget.TIKTOK -> KEY_MODE_TIKTOK
@@ -91,6 +101,9 @@ class FocusPreferencesDataSource(
 
     private fun decodeMode(raw: String?): BlockMode =
         raw?.let { runCatching { BlockMode.valueOf(it) }.getOrNull() } ?: BlockMode.ALWAYS
+
+    private fun decodeOperationMode(raw: String?): OperationMode =
+        raw?.let { runCatching { OperationMode.valueOf(it) }.getOrNull() } ?: OperationMode.NON_ROOT
 
     private companion object {
         val KEY_MASTER_ENABLED = booleanPreferencesKey("master_enabled")
@@ -104,6 +117,8 @@ class FocusPreferencesDataSource(
         val KEY_ROOT_SUSPEND_TIKTOK = booleanPreferencesKey("root_suspend_tiktok")
         val KEY_ROOT_UID_FIREWALL_TIKTOK = booleanPreferencesKey("root_uid_firewall_tiktok")
         val KEY_STATS_COOLDOWN_SEC = intPreferencesKey("stats_cooldown_sec")
+        val KEY_OPERATION_MODE = stringPreferencesKey("operation_mode")
+        val KEY_OPERATION_MODE_SELECTED = booleanPreferencesKey("operation_mode_selected")
 
         const val DEFAULT_STRICT_COOLDOWN_SEC = 20
         const val MIN_STRICT_COOLDOWN_SEC = 5

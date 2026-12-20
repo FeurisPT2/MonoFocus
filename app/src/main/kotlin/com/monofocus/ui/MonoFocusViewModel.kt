@@ -9,6 +9,8 @@ import androidx.lifecycle.viewModelScope
 import com.monofocus.core.model.BlockMode
 import com.monofocus.core.model.BlockTarget
 import com.monofocus.core.model.EngineStatus
+import com.monofocus.core.model.OperationMode
+import com.monofocus.core.model.RootManagerType
 import com.monofocus.core.model.ScheduleRule
 import com.monofocus.core.model.Weekday
 import com.monofocus.core.policy.ScheduleEvaluator
@@ -43,6 +45,7 @@ private data class SystemProbeState(
     ),
     val exactAlarmAllowed: Boolean = true,
     val rootAvailable: Boolean = false,
+    val rootManagerType: RootManagerType = RootManagerType.NONE,
     val lsposedActive: Boolean = false,
     val magiskModuleInstalled: Boolean = false,
     val tikTokSuspended: Boolean = false,
@@ -84,6 +87,7 @@ class MonoFocusViewModel(
                 privateDnsEnabled = probe.privateDnsStatus.isPrivateDnsActive,
                 exactAlarmAllowed = probe.exactAlarmAllowed,
                 rootAvailable = probe.rootAvailable,
+                rootManagerType = probe.rootManagerType,
                 lsposedActive = probe.lsposedActive,
                 magiskModuleInstalled = probe.magiskModuleInstalled,
                 tikTokSuspended = probe.tikTokSuspended,
@@ -161,6 +165,11 @@ class MonoFocusViewModel(
                 val lsposed = container.xposedConfigMirror.isLsposedModuleActive()
                 val dump = container.diagnosticSnapshotStore.getLatest()
                 val root = container.rootShellHelper.isRootAvailable()
+                val rootManager = if (root) {
+                    container.rootShellHelper.detectRootManager()
+                } else {
+                    RootManagerType.NONE
+                }
                 val magisk = if (root) container.rootShellHelper.isMagiskModuleInstalled() else false
                 val suspended = if (root) container.rootShellHelper.isAnyTikTokSuspended() else false
                 SystemProbeState(
@@ -168,6 +177,7 @@ class MonoFocusViewModel(
                     privateDnsStatus = privateDns,
                     exactAlarmAllowed = exactAlarm,
                     rootAvailable = root,
+                    rootManagerType = rootManager,
                     lsposedActive = lsposed,
                     magiskModuleInstalled = magisk,
                     tikTokSuspended = suspended,
@@ -244,6 +254,24 @@ class MonoFocusViewModel(
     fun setStrictMode(enabled: Boolean, cooldownSeconds: Int? = null) {
         viewModelScope.launch {
             container.focusConfigRepository.setStrictMode(enabled, cooldownSeconds)
+        }
+    }
+
+    fun setOperationMode(mode: OperationMode) {
+        if (mode == OperationMode.ROOT && !uiState.value.engineStatus.rootAvailable) {
+            emitMessage("Chưa phát hiện quyền Root (Magisk / KernelSU / APatch)")
+            return
+        }
+        viewModelScope.launch {
+            container.focusConfigRepository.setOperationMode(mode)
+            refreshSystemStatus()
+            val msg = when (mode) {
+                OperationMode.ROOT ->
+                    "Đã chuyển sang chế độ Root (${UiFormatters.rootManagerLabel(uiState.value.engineStatus.rootManagerType)})"
+                OperationMode.NON_ROOT ->
+                    "Đã chuyển sang chế độ Non-Root (đã tạm nghỉ các lớp Root)"
+            }
+            emitMessage(msg)
         }
     }
 

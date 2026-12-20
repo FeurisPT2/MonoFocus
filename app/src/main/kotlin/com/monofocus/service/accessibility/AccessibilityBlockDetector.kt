@@ -3,6 +3,7 @@ package com.monofocus.service.accessibility
 import com.monofocus.core.model.BlockMechanism
 import com.monofocus.core.model.BlockTarget
 import com.monofocus.core.model.FocusConfig
+import com.monofocus.core.model.OperationMode
 import com.monofocus.core.model.TargetPackages
 import com.monofocus.core.policy.BlockPolicyEvaluator
 import com.monofocus.core.policy.UrlMatcher
@@ -35,8 +36,10 @@ class AccessibilityBlockDetector(
 
         val nativeTarget = TargetPackages.targetForNativePackage(window.packageName)
         if (nativeTarget != null) {
-            // Smart Engine Coordination: defer native apps to LSPosed when it is active.
-            if (lsposedActive) return null
+            // Smart Engine Coordination: defer native apps to LSPosed only in ROOT (or pre-choice) mode.
+            val deferNativeToLsposed = lsposedActive &&
+                (config.operationMode == OperationMode.ROOT || !config.operationModeSelected)
+            if (deferNativeToLsposed) return null
             if (!policyEvaluator.isTargetBlocked(nativeTarget, config, now)) return null
             return when (nativeTarget) {
                 BlockTarget.TIKTOK -> DetectionResult(

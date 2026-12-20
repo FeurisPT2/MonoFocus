@@ -4,6 +4,7 @@ import android.os.SystemClock
 import com.monofocus.core.model.BlockTarget
 import com.monofocus.core.model.FocusConfig
 import com.monofocus.core.model.FocusConfigCodec
+import com.monofocus.core.model.OperationMode
 import com.monofocus.core.model.StatsReportContract
 import com.monofocus.core.model.XposedPrefsContract
 import com.monofocus.core.policy.BlockPolicyEvaluator
@@ -31,6 +32,9 @@ object XposedConfigReader {
 
     fun isTargetBlockedNow(target: BlockTarget): Boolean {
         val config = getConfig()
+        if (config.operationMode == OperationMode.NON_ROOT && config.operationModeSelected) {
+            return false
+        }
         return policyEvaluator.isTargetBlocked(target, config, LocalDateTime.now())
     }
 

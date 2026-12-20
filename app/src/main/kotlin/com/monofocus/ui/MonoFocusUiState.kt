@@ -6,6 +6,8 @@ import com.monofocus.core.model.BlockMode
 import com.monofocus.core.model.BlockTarget
 import com.monofocus.core.model.EngineStatus
 import com.monofocus.core.model.FocusConfig
+import com.monofocus.core.model.OperationMode
+import com.monofocus.core.model.RootManagerType
 import com.monofocus.core.model.ScheduleRule
 import com.monofocus.core.model.StatsSummary
 import com.monofocus.core.model.Weekday
@@ -42,7 +44,13 @@ data class MonoFocusUiState(
     val dailyAverage7d: Double = 0.0,
     val activeDays7d: Int = 0,
     val topTarget7d: BlockTarget? = null,
-)
+) {
+    val effectiveOperationMode: OperationMode
+        get() = if (engineStatus.rootAvailable) config.operationMode else OperationMode.NON_ROOT
+
+    val shouldPromptOperationMode: Boolean
+        get() = engineStatus.rootAvailable && !config.operationModeSelected
+}
 
 object FrictionGuard {
     const val REQUIRED_PHRASE = "TOI MUON TAT"
@@ -100,6 +108,19 @@ object UiFormatters {
         BlockMode.ALWAYS -> "24/7"
         BlockMode.SCHEDULED -> "Lịch"
         BlockMode.DISABLED -> "Tắt"
+    }
+
+    fun operationModeLabel(mode: OperationMode): String = when (mode) {
+        OperationMode.ROOT -> "Root"
+        OperationMode.NON_ROOT -> "Non-Root"
+    }
+
+    fun rootManagerLabel(type: RootManagerType): String = when (type) {
+        RootManagerType.KERNELSU -> "KernelSU"
+        RootManagerType.MAGISK -> "Magisk"
+        RootManagerType.APATCH -> "APatch"
+        RootManagerType.GENERIC_SU -> "Root (su)"
+        RootManagerType.NONE -> "Chưa có Root"
     }
 
     fun mechanismLabel(mechanism: BlockMechanism): String = when (mechanism) {

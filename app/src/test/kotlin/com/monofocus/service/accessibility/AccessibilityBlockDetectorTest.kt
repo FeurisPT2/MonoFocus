@@ -4,6 +4,7 @@ import com.monofocus.core.model.BlockMechanism
 import com.monofocus.core.model.BlockMode
 import com.monofocus.core.model.BlockTarget
 import com.monofocus.core.model.FocusConfig
+import com.monofocus.core.model.OperationMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -55,8 +56,26 @@ class AccessibilityBlockDetectorTest {
         assertEquals(BlockMechanism.ACCESSIBILITY_APP, nonRootResult.mechanism)
         assertEquals(BlockAction.GO_HOME, nonRootResult.action)
 
-        // Smart Engine Coordination: skip native app when LSPosed handles it.
+        // Smart Engine Coordination: skip native app when LSPosed handles it (pre-choice or ROOT).
         assertNull(detector.detect(window, defaultConfig, now, lsposedActive = true))
+        assertNull(
+            detector.detect(
+                window,
+                defaultConfig.copy(operationMode = OperationMode.ROOT, operationModeSelected = true),
+                now,
+                lsposedActive = true,
+            ),
+        )
+
+        // Explicit NON_ROOT choice forces Accessibility blocking even if LSPosed is active.
+        val forcedNonRoot = detector.detect(
+            window,
+            defaultConfig.copy(operationMode = OperationMode.NON_ROOT, operationModeSelected = true),
+            now,
+            lsposedActive = true,
+        )
+        assertNotNull(forcedNonRoot)
+        assertEquals(BlockTarget.TIKTOK, forcedNonRoot!!.target)
 
         // Master off -> no block.
         assertNull(detector.detect(window, defaultConfig.copy(masterEnabled = false), now, lsposedActive = false))

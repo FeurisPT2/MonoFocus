@@ -22,6 +22,8 @@ class FocusConfigCodecTest {
             strictCooldownSeconds = 30,
             rootSuspendTikTok = false,
             rootUidFirewallTikTok = true,
+            operationMode = OperationMode.ROOT,
+            operationModeSelected = true,
             schedules = listOf(
                 ScheduleRule(
                     id = 42L,
@@ -55,6 +57,8 @@ class FocusConfigCodecTest {
         assertNotNull(decoded)
         assertEquals(false, decoded!!.masterEnabled)
         assertEquals(BlockMode.ALWAYS, decoded.targetModes[BlockTarget.TIKTOK])
+        assertEquals(OperationMode.NON_ROOT, decoded.operationMode)
+        assertEquals(false, decoded.operationModeSelected)
     }
 
     @Test

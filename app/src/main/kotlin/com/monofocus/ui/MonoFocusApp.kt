@@ -8,6 +8,7 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,12 +17,15 @@ import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -39,7 +43,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -51,6 +57,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.monofocus.core.model.BlockMode
 import com.monofocus.core.model.BlockTarget
+import com.monofocus.core.model.OperationMode
 import com.monofocus.ui.components.FrictionConfirmDialog
 import com.monofocus.ui.screens.EngineScreen
 import com.monofocus.ui.screens.FocusScreen
@@ -93,6 +100,7 @@ fun MonoFocusApp(
 
     var pendingFrictionKey by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingFrictionTargetKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var dismissedModePromptThisSession by rememberSaveable { mutableStateOf(false) }
 
     val pendingFrictionType = pendingFrictionKey?.let { key ->
         PendingFrictionType.entries.firstOrNull { it.name == key }
@@ -296,6 +304,7 @@ fun MonoFocusApp(
                             viewModel.stopVpn()
                         }
                     },
+                    onSelectOperationMode = viewModel::setOperationMode,
                     onGrantAccessibilityViaRoot = viewModel::grantAccessibilityViaRoot,
                     onToggleRootSuspendTikTok = viewModel::setRootSuspendTikTok,
                     onEmergencyUnsuspendTikTok = viewModel::emergencyUnsuspendTikTok,
@@ -361,6 +370,54 @@ fun MonoFocusApp(
                 }
             },
             onDismiss = ::clearPendingFriction,
+        )
+    } else if (uiState.shouldPromptOperationMode && !dismissedModePromptThisSession) {
+        val managerLabel = UiFormatters.rootManagerLabel(uiState.engineStatus.rootManagerType)
+        AlertDialog(
+            onDismissRequest = { dismissedModePromptThisSession = true },
+            title = {
+                Text(text = "Phát hiện quyền Root ($managerLabel)")
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "MonoFocus đã được cấp quyền Root. Hãy chọn chế độ hoạt động bạn muốn:",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Text(
+                        text = "• Chế độ Root (Khuyên dùng): Dùng LSPosed, Magisk/KSU Hosts, UID Firewall — chặn sâu, mượt, không cần bật Local DNS VPN.",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Text(
+                        text = "• Chế độ Non-Root: Chỉ dùng Accessibility & Local DNS VPN — tắt hoàn toàn can thiệp Hosts/Firewall/LSPosed.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Text(
+                        text = "Bạn có thể đổi lại bất cứ lúc nào trong tab Engine.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = { viewModel.setOperationMode(OperationMode.ROOT) }) {
+                    Text(
+                        text = "Dùng chế độ Root",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { viewModel.setOperationMode(OperationMode.NON_ROOT) }) {
+                    Text(
+                        text = "Dùng Non-Root",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            },
         )
     }
 }

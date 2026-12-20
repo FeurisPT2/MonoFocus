@@ -6,6 +6,7 @@ data class EngineStatus(
     val privateDnsEnabled: Boolean = false,
     val exactAlarmAllowed: Boolean = true,
     val rootAvailable: Boolean = false,
+    val rootManagerType: RootManagerType = RootManagerType.NONE,
     val lsposedActive: Boolean = false,
     val magiskModuleInstalled: Boolean = false,
     val tikTokSuspended: Boolean = false,

@@ -10,6 +10,30 @@ MARKER_END="# <<< MONOFOCUS END"
 
 mkdir -p "$CONFIG_DIR"
 
+USE_NSENTER=0
+if command -v nsenter >/dev/null 2>&1 && [ -r /proc/1/ns/mnt ]; then
+  USE_NSENTER=1
+fi
+
+is_already_our_mount() {
+  [ -f "$ACTIVE_HOSTS" ] || return 1
+  ACTIVE_ID="$(stat -c '%d:%i' "$ACTIVE_HOSTS" 2>/dev/null || true)"
+  if [ "$USE_NSENTER" = "1" ]; then
+    BASE_ID="$(nsenter -t 1 -m -- stat -c '%d:%i' "$BASE_HOSTS" 2>/dev/null || stat -c '%d:%i' "$BASE_HOSTS" 2>/dev/null || true)"
+  else
+    BASE_ID="$(stat -c '%d:%i' "$BASE_HOSTS" 2>/dev/null || true)"
+  fi
+  if [ -n "$ACTIVE_ID" ] && [ -n "$BASE_ID" ]; then
+    [ "$ACTIVE_ID" = "$BASE_ID" ]
+    return $?
+  fi
+  MOUNTS_FILE="/proc/mounts"
+  if [ -r /proc/1/mounts ]; then
+    MOUNTS_FILE="/proc/1/mounts"
+  fi
+  grep -q " $BASE_HOSTS " "$MOUNTS_FILE" 2>/dev/null
+}
+
 HOSTS_ENABLED=1
 BLOCK_ACTIVE=1
 if [ -f "$CONFIG_FILE" ]; then
@@ -22,7 +46,7 @@ fi
 
 # Strip previous MonoFocus block while keeping existing entries (e.g. AdAway) intact.
 TMP_BASE="$CONFIG_DIR/hosts.base.tmp"
-if [ -f "$ACTIVE_HOSTS" ]; then
+if [ -f "$ACTIVE_HOSTS" ] && is_already_our_mount; then
   SOURCE_HOSTS="$ACTIVE_HOSTS"
 else
   SOURCE_HOSTS="$BASE_HOSTS"
@@ -49,9 +73,13 @@ rm -f "$TMP_OUT" "$TMP_BASE"
 chmod 0644 "$ACTIVE_HOSTS"
 chcon u:object_r:system_file:s0 "$ACTIVE_HOSTS" 2>/dev/null || true
 
-# Bind-mount dynamically without stacking mounts or rebooting.
-if ! grep -q " $BASE_HOSTS " /proc/mounts 2>/dev/null; then
-  mount -o bind "$ACTIVE_HOSTS" "$BASE_HOSTS" 2>/dev/null || true
+# Bind-mount dynamically in the global mount namespace without stacking mounts or rebooting.
+if ! is_already_our_mount; then
+  if [ "$USE_NSENTER" = "1" ]; then
+    nsenter -t 1 -m -- mount -o bind "$ACTIVE_HOSTS" "$BASE_HOSTS" 2>/dev/null || mount -o bind "$ACTIVE_HOSTS" "$BASE_HOSTS" 2>/dev/null || true
+  else
+    mount -o bind "$ACTIVE_HOSTS" "$BASE_HOSTS" 2>/dev/null || true
+  fi
 fi
 
 # Best-effort DNS cache flush.

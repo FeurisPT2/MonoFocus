@@ -9,6 +9,7 @@ import com.monofocus.core.data.xposed.ConfigMirror
 import com.monofocus.core.model.BlockMode
 import com.monofocus.core.model.BlockTarget
 import com.monofocus.core.model.FocusConfig
+import com.monofocus.core.model.OperationMode
 import com.monofocus.core.model.ScheduleRule
 import com.monofocus.core.model.Weekday
 import kotlinx.coroutines.flow.Flow
@@ -69,6 +70,13 @@ class FocusConfigRepositoryTest {
 
         repo.deleteScheduleRule(ruleId)
         assertTrue(repo.getCurrentConfig().schedules.isEmpty())
+
+        repo.setOperationMode(OperationMode.ROOT)
+        val afterMode = repo.getCurrentConfig()
+        assertEquals(OperationMode.ROOT, afterMode.operationMode)
+        assertTrue(afterMode.operationModeSelected)
+        assertEquals(OperationMode.ROOT, mirror.syncedConfigs.last().operationMode)
+        assertTrue(mirror.syncedConfigs.last().operationModeSelected)
     }
 
     private class FakeSettingsStore : FocusSettingsStore {
@@ -108,6 +116,13 @@ class FocusConfigRepositoryTest {
 
         override suspend fun setStatsCooldownSeconds(seconds: Int) {
             state.value = state.value.copy(statsCooldownSeconds = seconds)
+        }
+
+        override suspend fun setOperationMode(mode: OperationMode) {
+            state.value = state.value.copy(
+                operationMode = mode,
+                operationModeSelected = true,
+            )
         }
     }
 

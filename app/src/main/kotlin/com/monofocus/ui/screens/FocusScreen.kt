@@ -66,6 +66,7 @@ import com.monofocus.core.model.BlockMode
 import com.monofocus.core.model.BlockTarget
 import com.monofocus.core.model.EngineStatus
 import com.monofocus.core.model.FocusConfig
+import com.monofocus.core.model.OperationMode
 import com.monofocus.ui.MonoFocusUiState
 import com.monofocus.ui.TargetLiveStatus
 import com.monofocus.ui.UiFormatters
@@ -74,7 +75,6 @@ import com.monofocus.ui.components.SectionCard
 import com.monofocus.ui.components.StatusPill
 import com.monofocus.ui.theme.MonoFocusRadii
 import com.monofocus.ui.theme.MonoFocusThemeDefaults
-import java.util.Locale
 
 @Composable
 fun FocusScreen(
@@ -126,7 +126,7 @@ fun FocusScreen(
                 SummaryStatCard(
                     label = "Chặn hôm nay",
                     value = uiState.stats.todayCount.toString(),
-                    subtext = "TB ${formatDailyAverage(uiState.dailyAverage7d)}/ngày",
+                    subtext = "TB ${UiFormatters.formatDailyAverage(uiState.dailyAverage7d)}/ngày",
                     modifier = Modifier.weight(1f),
                 )
                 SummaryStatCard(
@@ -632,28 +632,40 @@ private fun resolveProtectionSummary(
     val hasScheduledTarget = config.targetModes.values.any { it == BlockMode.SCHEDULED }
     val needsExactAlarm = hasScheduledTarget && !status.exactAlarmAllowed
     val tikTokEnabled = (config.targetModes[BlockTarget.TIKTOK] ?: BlockMode.DISABLED) != BlockMode.DISABLED
+    val effectiveMode = if (status.rootAvailable) config.operationMode else OperationMode.NON_ROOT
+
+    if (effectiveMode == OperationMode.ROOT) {
+        val managerLabel = UiFormatters.rootManagerLabel(status.rootManagerType)
+        val tier = "Root · $managerLabel"
+        val hasRootLayer = status.lsposedActive || status.magiskModuleInstalled
+        val issue = when {
+            !hasRootLayer -> "Hãy bật module LSPosed hoặc flash Magisk/KSU ZIP (hỗ trợ Hot Install)."
+            status.privateDnsEnabled && !status.magiskModuleInstalled ->
+                "Private DNS đang bật có thể làm lọt DNS filter nếu chưa cài Magisk/KSU Hosts."
+            needsExactAlarm -> "Chưa có quyền Exact Alarm cho lịch chặn."
+            else -> null
+        }
+        return ProtectionSummary(
+            title = if (issue == null) {
+                if (status.magiskModuleInstalled && status.lsposedActive) {
+                    "Bảo vệ Root toàn hệ thống"
+                } else {
+                    "Chế độ Root đang hoạt động"
+                }
+            } else {
+                "Chế độ Root cần lưu ý"
+            },
+            subtitle = issue ?: buildString {
+                if (status.lsposedActive) append("LSPosed đang active. ")
+                if (status.magiskModuleInstalled) append("Dynamic Hosts sẵn sàng. ")
+                if (!status.accessibilityEnabled) append("Accessibility tùy chọn (chỉ cho trình duyệt).")
+            }.trim(),
+            tierLabel = tier,
+            isHealthy = hasRootLayer && issue == null,
+        )
+    }
 
     return when {
-        status.rootAvailable && status.lsposedActive -> {
-            val tier = if (status.magiskModuleInstalled) "Root · LSPosed · Magisk" else "Root · LSPosed"
-            val issue = when {
-                status.privateDnsEnabled -> "Private DNS đang bật có thể làm lọt DNS filter."
-                !status.accessibilityEnabled -> "Chưa bật Accessibility để chặn URL trên trình duyệt."
-                needsExactAlarm -> "Chưa có quyền Exact Alarm cho lịch chặn."
-                else -> null
-            }
-            ProtectionSummary(
-                title = if (issue == null) {
-                    if (status.magiskModuleInstalled) "Bảo vệ Root toàn hệ thống" else "Root + LSPosed đang chạy"
-                } else {
-                    "Root + LSPosed cần lưu ý"
-                },
-                subtitle = issue ?: "Các lớp chặn chính đang hoạt động ổn định.",
-                tierLabel = tier,
-                isHealthy = issue == null,
-            )
-        }
-
         status.accessibilityEnabled && status.vpnActive -> {
             val issue = when {
                 status.privateDnsEnabled -> "Private DNS đang bật có thể bypass DNS VPN."
@@ -695,15 +707,5 @@ private fun resolveProtectionSummary(
             tierLabel = "Chưa sẵn sàng",
             isHealthy = false,
         )
-    }
-}
-
-private fun formatDailyAverage(avg: Double): String {
-    if (avg <= 0.0) return "0"
-    val rounded = kotlin.math.round(avg * 10.0) / 10.0
-    return if (rounded % 1.0 == 0.0) {
-        rounded.toInt().toString()
-    } else {
-        String.format(Locale.US, "%.1f", rounded)
     }
 }

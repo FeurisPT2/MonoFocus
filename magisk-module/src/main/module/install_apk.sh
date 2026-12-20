@@ -4,7 +4,7 @@ CONFIG_DIR="/data/adb/monofocus"
 MARKER_FILE="$CONFIG_DIR/apk_installed_version"
 APK_PATH="$MODDIR/apk/MonoFocus.apk"
 PKG_NAME="com.monofocus.app"
-TARGET_VERSION="3"
+TARGET_VERSION="4"
 TMP_APK="/data/local/tmp/MonoFocus.apk"
 
 log_msg() {
@@ -48,7 +48,7 @@ fi
 
 if [ "$RC" -eq 0 ]; then
   printf '%s\n' "$TARGET_VERSION" > "$MARKER_FILE"
-  log_msg "- MonoFocus APK (v0.1.2) installed successfully."
+  log_msg "- MonoFocus APK (v0.1.3) installed successfully."
   exit 0
 fi
 

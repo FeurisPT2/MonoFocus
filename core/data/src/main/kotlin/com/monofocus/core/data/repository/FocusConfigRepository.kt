@@ -8,6 +8,7 @@ import com.monofocus.core.data.xposed.ConfigMirror
 import com.monofocus.core.model.BlockMode
 import com.monofocus.core.model.BlockTarget
 import com.monofocus.core.model.FocusConfig
+import com.monofocus.core.model.OperationMode
 import com.monofocus.core.model.ScheduleRule
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -33,6 +34,8 @@ class FocusConfigRepository(
             rootSuspendTikTok = settings.rootSuspendTikTok,
             rootUidFirewallTikTok = settings.rootUidFirewallTikTok,
             schedules = ruleEntities.map { it.toDomain() },
+            operationMode = settings.operationMode,
+            operationModeSelected = settings.operationModeSelected,
         )
     }
 
@@ -100,6 +103,11 @@ class FocusConfigRepository(
 
     suspend fun setStatsCooldownSeconds(seconds: Int): FocusConfig {
         settingsStore.setStatsCooldownSeconds(seconds)
+        return syncNow()
+    }
+
+    suspend fun setOperationMode(mode: OperationMode): FocusConfig {
+        settingsStore.setOperationMode(mode)
         return syncNow()
     }
 }

@@ -2,6 +2,7 @@ package com.monofocus.core.data.root
 
 import android.content.Context
 import android.content.pm.PackageManager
+import com.monofocus.core.model.RootManagerType
 import com.monofocus.core.model.TargetPackages
 import com.topjohnwu.superuser.Shell
 import kotlinx.coroutines.CoroutineDispatcher
@@ -15,6 +16,7 @@ data class RootActionResult(
 
 interface RootBridge {
     suspend fun isRootAvailable(): Boolean
+    suspend fun detectRootManager(): RootManagerType
     suspend fun isMagiskModuleInstalled(): Boolean
     suspend fun setTikTokSuspended(suspend: Boolean): RootActionResult
     suspend fun emergencyUnsuspendAllTikTok(): RootActionResult
@@ -37,9 +39,20 @@ class LibsuRootShellHelper(
         }.getOrDefault(false)
     }
 
+    override suspend fun detectRootManager(): RootManagerType = withContext(ioDispatcher) {
+        runCatching {
+            val result = Shell.cmd(RootCommandBuilder.buildDetectRootManagerCommand()).exec()
+            RootCommandBuilder.parseRootManagerOutput(result.out)
+        }.getOrDefault(RootManagerType.GENERIC_SU)
+    }
+
     override suspend fun isMagiskModuleInstalled(): Boolean = withContext(ioDispatcher) {
         runCatching {
-            Shell.cmd("test -f ${RootCommandBuilder.MAGISK_MODULE_DIR}/module.prop").exec().isSuccess
+            Shell.cmd(
+                "test -f ${RootCommandBuilder.MAGISK_MODULE_DIR}/module.prop || " +
+                    "test -f ${RootCommandBuilder.MAGISK_UPDATE_MODULE_DIR}/module.prop || " +
+                    "test -x ${RootCommandBuilder.MAGISK_FALLBACK_APPLY_SCRIPT}",
+            ).exec().isSuccess
         }.getOrDefault(false)
     }
 
@@ -132,4 +145,16 @@ class LibsuRootShellHelper(
         }.getOrElse { error ->
             RootActionResult(success = false, output = error.message ?: "Root command failed")
         }
+
+    companion object {
+        init {
+            runCatching {
+                Shell.setDefaultBuilder(
+                    Shell.Builder.create()
+                        .setFlags(Shell.FLAG_MOUNT_MASTER)
+                        .setTimeout(10),
+                )
+            }
+        }
+    }
 }
