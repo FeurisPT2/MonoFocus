@@ -1,0 +1,121 @@
+package com.monofocus.ui
+
+import com.monofocus.core.model.BlockEvent
+import com.monofocus.core.model.BlockMechanism
+import com.monofocus.core.model.BlockMode
+import com.monofocus.core.model.BlockTarget
+import com.monofocus.core.model.EngineStatus
+import com.monofocus.core.model.FocusConfig
+import com.monofocus.core.model.StatsSummary
+import com.monofocus.core.model.Weekday
+import com.monofocus.service.vpn.PrivateDnsDetector
+import com.monofocus.service.vpn.PrivateDnsStatus
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
+data class MonoFocusUiState(
+    val config: FocusConfig = FocusConfig(),
+    val stats: StatsSummary = StatsSummary(),
+    val recentEvents: List<BlockEvent> = emptyList(),
+    val engineStatus: EngineStatus = EngineStatus(),
+    val privateDnsStatus: PrivateDnsStatus = PrivateDnsStatus(
+        mode = PrivateDnsDetector.MODE_OFF,
+        isPrivateDnsActive = false,
+        specifier = null,
+    ),
+    val diagnosticDump: String? = null,
+    val isRefreshingStatus: Boolean = false,
+)
+
+object FrictionGuard {
+    const val REQUIRED_PHRASE = "TOI MUON TAT"
+
+    fun isPhraseValid(input: String): Boolean {
+        val normalized = input
+            .trim()
+            .replace(Regex("\\s+"), " ")
+            .uppercase()
+        return normalized == REQUIRED_PHRASE
+    }
+}
+
+object UiFormatters {
+    private val EVENT_TIME_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm · dd/MM")
+
+    fun formatMinuteOfDay(minuteOfDay: Int): String {
+        val clamped = minuteOfDay.coerceIn(0, 1439)
+        val hours = clamped / 60
+        val minutes = clamped % 60
+        return "%02d:%02d".format(hours, minutes)
+    }
+
+    fun formatSavedDuration(minutes: Int): String {
+        val safe = minutes.coerceAtLeast(0)
+        if (safe < 60) return "${safe}p"
+        val hours = safe / 60
+        val rem = safe % 60
+        return if (rem == 0) "${hours}g" else "${hours}g ${rem}p"
+    }
+
+    fun formatEventTimestamp(
+        timestampMillis: Long,
+        zoneId: ZoneId = ZoneId.systemDefault(),
+    ): String = Instant.ofEpochMilli(timestampMillis).atZone(zoneId).format(EVENT_TIME_FORMATTER)
+
+    fun formatShortDateLabel(isoDate: String): String {
+        val parts = isoDate.split("-")
+        return if (parts.size == 3) "${parts[2]}/${parts[1]}" else isoDate
+    }
+
+    fun targetLabel(target: BlockTarget): String = when (target) {
+        BlockTarget.YOUTUBE_SHORTS -> "YouTube Shorts"
+        BlockTarget.TIKTOK -> "TikTok / Douyin"
+        BlockTarget.FACEBOOK_REELS -> "Facebook Reels"
+    }
+
+    fun targetSubtitle(target: BlockTarget): String = when (target) {
+        BlockTarget.YOUTUBE_SHORTS -> "YouTube & ReVanced · Web"
+        BlockTarget.TIKTOK -> "VN, Global, Lite, Douyin · DNS"
+        BlockTarget.FACEBOOK_REELS -> "Facebook & Lite · Web"
+    }
+
+    fun modeLabel(mode: BlockMode): String = when (mode) {
+        BlockMode.ALWAYS -> "24/7"
+        BlockMode.SCHEDULED -> "Lịch"
+        BlockMode.DISABLED -> "Tắt"
+    }
+
+    fun mechanismLabel(mechanism: BlockMechanism): String = when (mechanism) {
+        BlockMechanism.ACCESSIBILITY_APP -> "Accessibility"
+        BlockMechanism.ACCESSIBILITY_BROWSER -> "Browser URL"
+        BlockMechanism.DNS_VPN -> "DNS VPN"
+        BlockMechanism.LSPOSED_HOOK -> "LSPosed"
+        BlockMechanism.ROOT_SUSPEND -> "Root Suspend"
+        BlockMechanism.ROOT_FIREWALL -> "UID Firewall"
+        BlockMechanism.MAGISK_HOSTS -> "Magisk Hosts"
+    }
+
+    fun weekdayShortLabel(day: Weekday): String = when (day) {
+        Weekday.MONDAY -> "T2"
+        Weekday.TUESDAY -> "T3"
+        Weekday.WEDNESDAY -> "T4"
+        Weekday.THURSDAY -> "T5"
+        Weekday.FRIDAY -> "T6"
+        Weekday.SATURDAY -> "T7"
+        Weekday.SUNDAY -> "CN"
+    }
+
+    fun formatDaysSummary(days: Set<Weekday>): String {
+        if (days.size == Weekday.entries.size) return "Mỗi ngày"
+        val weekdaysOnly = setOf(
+            Weekday.MONDAY,
+            Weekday.TUESDAY,
+            Weekday.WEDNESDAY,
+            Weekday.THURSDAY,
+            Weekday.FRIDAY,
+        )
+        if (days == weekdaysOnly) return "T2 – T6"
+        return days.sortedBy { it.isoDayOfWeek }.joinToString(", ") { weekdayShortLabel(it) }
+    }
+}

@@ -1,0 +1,20 @@
+package com.monofocus.core.model
+
+import kotlinx.serialization.Serializable
+
+@Serializable
+data class FocusConfig(
+    val masterEnabled: Boolean = true,
+    val targetModes: Map<BlockTarget, BlockMode> = mapOf(
+        BlockTarget.YOUTUBE_SHORTS to BlockMode.ALWAYS,
+        BlockTarget.TIKTOK to BlockMode.ALWAYS,
+        BlockTarget.FACEBOOK_REELS to BlockMode.ALWAYS,
+    ),
+    val blockFbWatchUrls: Boolean = false,
+    val blockToastEnabled: Boolean = true,
+    val strictModeEnabled: Boolean = false,
+    val strictCooldownSeconds: Int = 20,
+    val rootSuspendTikTok: Boolean = false,
+    val rootUidFirewallTikTok: Boolean = false,
+    val schedules: List<ScheduleRule> = emptyList(),
+)

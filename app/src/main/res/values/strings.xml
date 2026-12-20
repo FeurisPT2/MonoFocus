@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">MonoFocus</string>
+    <string name="accessibility_service_description">MonoFocus uses AccessibilityService to detect and exit YouTube Shorts, Facebook Reels, TikTok, and matching browser URLs locally on your device. No personal content is sent off-device.</string>
+    <string name="vpn_notification_channel_name">DNS Filter Protection</string>
+    <string name="vpn_notification_title">MonoFocus DNS Filter active</string>
+    <string name="vpn_notification_text">Blocking TikTok domains locally (DNS only)</string>
+    <string name="toast_blocked_youtube_shorts">MonoFocus blocked YouTube Shorts</string>
+    <string name="toast_blocked_tiktok">MonoFocus blocked TikTok</string>
+    <string name="toast_blocked_facebook_reels">MonoFocus blocked Facebook Reels</string>
+    <string name="xposed_description">Blocks YouTube Shorts, Facebook Reels, and TikTok/Douyin inside target apps via LSPosed hooks with real-time schedule sync.</string>
+    <string name="qs_tile_label">MonoFocus</string>
+</resources>

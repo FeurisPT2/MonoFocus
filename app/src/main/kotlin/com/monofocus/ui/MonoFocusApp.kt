@@ -1,0 +1,318 @@
+package com.monofocus.ui
+
+import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import com.monofocus.core.model.BlockMode
+import com.monofocus.core.model.BlockTarget
+import com.monofocus.ui.components.FrictionConfirmDialog
+import com.monofocus.ui.screens.EngineScreen
+import com.monofocus.ui.screens.FocusScreen
+import com.monofocus.ui.screens.ScheduleScreen
+import com.monofocus.ui.screens.StatsScreen
+
+private enum class MonoFocusDestination(
+    val route: String,
+    val label: String,
+    val title: String,
+    val icon: ImageVector,
+) {
+    FOCUS("focus", "Focus", "MonoFocus", Icons.Default.Home),
+    SCHEDULE("schedule", "Lịch", "Lịch trình", Icons.Default.DateRange),
+    STATS("stats", "Thống kê", "Thống kê", Icons.Default.Info),
+    ENGINE("engine", "Engine", "Engine & Root", Icons.Default.Settings),
+}
+
+private data class PendingFrictionAction(
+    val title: String,
+    val onConfirm: () -> Unit,
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MonoFocusApp(
+    viewModel: MonoFocusViewModel,
+) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val navController = rememberNavController()
+    val navBackStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = navBackStackEntry?.destination?.route ?: MonoFocusDestination.FOCUS.route
+    val currentDestination = MonoFocusDestination.entries.firstOrNull { it.route == currentRoute }
+        ?: MonoFocusDestination.FOCUS
+
+    val snackbarHostState = remember { SnackbarHostState() }
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var pendingFriction by remember { mutableStateOf<PendingFrictionAction?>(null) }
+
+    val vpnPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            viewModel.startVpn()
+        } else {
+            viewModel.showMessage("Chưa cấp quyền VPN")
+        }
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.refreshSystemStatus()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(viewModel) {
+        viewModel.snackbarMessages.collect { message ->
+            snackbarHostState.showSnackbar(message)
+        }
+    }
+
+    fun launchSafely(intent: Intent?, fallbackMessage: String) {
+        if (intent == null) {
+            viewModel.showMessage(fallbackMessage)
+            return
+        }
+        runCatching { context.startActivity(intent) }
+            .onFailure { viewModel.showMessage(fallbackMessage) }
+    }
+
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        topBar = {
+            TopAppBar(
+                title = { Text(currentDestination.title) },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                    titleContentColor = MaterialTheme.colorScheme.onBackground,
+                ),
+            )
+        },
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+        bottomBar = {
+            NavigationBar(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            ) {
+                MonoFocusDestination.entries.forEach { dest ->
+                    NavigationBarItem(
+                        selected = currentRoute == dest.route,
+                        onClick = {
+                            navController.navigate(dest.route) {
+                                popUpTo(navController.graph.findStartDestination().id) {
+                                    saveState = true
+                                }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        },
+                        icon = { Icon(imageVector = dest.icon, contentDescription = dest.label) },
+                        label = { Text(dest.label) },
+                    )
+                }
+            }
+        },
+    ) { innerPadding ->
+        NavHost(
+            navController = navController,
+            startDestination = MonoFocusDestination.FOCUS.route,
+            modifier = Modifier
+                .fillMaxSize()
+                .consumeWindowInsets(innerPadding),
+        ) {
+            composable(MonoFocusDestination.FOCUS.route) {
+                FocusScreen(
+                    uiState = uiState,
+                    hasScheduleWarning = { target -> viewModel.hasScheduleWarning(target) },
+                    onToggleMaster = { enabled ->
+                        if (!enabled && viewModel.requiresFrictionToDisable()) {
+                            pendingFriction = PendingFrictionAction(
+                                title = "Tạm tắt MonoFocus?",
+                                onConfirm = { viewModel.setMasterEnabled(false) },
+                            )
+                        } else {
+                            viewModel.setMasterEnabled(enabled)
+                        }
+                    },
+                    onSelectTargetMode = { target: BlockTarget, mode: BlockMode ->
+                        if (mode == BlockMode.DISABLED && viewModel.requiresFrictionToDisable(target)) {
+                            pendingFriction = PendingFrictionAction(
+                                title = "Tắt chặn ${UiFormatters.targetLabel(target)}?",
+                                onConfirm = { viewModel.setTargetMode(target, mode) },
+                            )
+                        } else {
+                            viewModel.setTargetMode(target, mode)
+                        }
+                    },
+                    onOpenEngineSetup = {
+                        navController.navigate(MonoFocusDestination.ENGINE.route) {
+                            launchSingleTop = true
+                        }
+                    },
+                    contentPadding = innerPadding,
+                )
+            }
+
+            composable(MonoFocusDestination.SCHEDULE.route) {
+                ScheduleScreen(
+                    uiState = uiState,
+                    onUpsertRule = viewModel::upsertScheduleRule,
+                    onToggleRule = viewModel::setScheduleRuleEnabled,
+                    onDeleteRule = viewModel::deleteScheduleRule,
+                    onRequestExactAlarmPermission = {
+                        launchSafely(
+                            viewModel.createExactAlarmSettingsIntent(),
+                            "Không thể mở cài đặt Exact Alarm",
+                        )
+                    },
+                    contentPadding = innerPadding,
+                )
+            }
+
+            composable(MonoFocusDestination.STATS.route) {
+                StatsScreen(
+                    uiState = uiState,
+                    onClearStats = viewModel::clearStats,
+                    contentPadding = innerPadding,
+                )
+            }
+
+            composable(MonoFocusDestination.ENGINE.route) {
+                EngineScreen(
+                    uiState = uiState,
+                    onRefreshStatus = viewModel::refreshSystemStatus,
+                    onOpenAccessibilitySettings = {
+                        launchSafely(
+                            Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS),
+                            "Không thể mở cài đặt Accessibility",
+                        )
+                    },
+                    onOpenAppInfoSettings = {
+                        launchSafely(
+                            Intent(
+                                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                Uri.parse("package:${context.packageName}"),
+                            ),
+                            "Không thể mở thông tin ứng dụng",
+                        )
+                    },
+                    onOpenNetworkSettings = {
+                        launchSafely(
+                            Intent(Settings.ACTION_WIRELESS_SETTINGS),
+                            "Không thể mở cài đặt mạng",
+                        )
+                    },
+                    onRequestExactAlarm = {
+                        launchSafely(
+                            viewModel.createExactAlarmSettingsIntent(),
+                            "Không thể mở cài đặt Exact Alarm",
+                        )
+                    },
+                    onToggleVpn = { enable ->
+                        if (enable) {
+                            val consent = viewModel.prepareVpnIntent()
+                            if (consent != null) {
+                                vpnPermissionLauncher.launch(consent)
+                            } else {
+                                viewModel.startVpn()
+                            }
+                        } else {
+                            viewModel.stopVpn()
+                        }
+                    },
+                    onGrantAccessibilityViaRoot = viewModel::grantAccessibilityViaRoot,
+                    onToggleRootSuspendTikTok = viewModel::setRootSuspendTikTok,
+                    onEmergencyUnsuspendTikTok = viewModel::emergencyUnsuspendTikTok,
+                    onToggleRootUidFirewallTikTok = viewModel::setRootUidFirewallTikTok,
+                    onToggleBlockFbWatch = viewModel::setBlockFbWatchUrls,
+                    onToggleBlockToast = viewModel::setBlockToastEnabled,
+                    onToggleStrictMode = { enabled ->
+                        if (!enabled && viewModel.requiresFrictionToDisable()) {
+                            pendingFriction = PendingFrictionAction(
+                                title = "Tắt Strict Mode?",
+                                onConfirm = { viewModel.setStrictMode(false) },
+                            )
+                        } else {
+                            viewModel.setStrictMode(enabled)
+                        }
+                    },
+                    onCopyDiagnosticDump = {
+                        val dump = uiState.diagnosticDump ?: return@EngineScreen
+                        val clipboard = context.getSystemService(ClipboardManager::class.java)
+                        clipboard?.setPrimaryClip(ClipData.newPlainText("MonoFocus Dump", dump))
+                        viewModel.showMessage("Đã sao chép diagnostic dump")
+                    },
+                    onShareDiagnosticDump = {
+                        val dump = uiState.diagnosticDump ?: return@EngineScreen
+                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_SUBJECT, "MonoFocus Diagnostic Dump")
+                            putExtra(Intent.EXTRA_TEXT, dump)
+                        }
+                        launchSafely(
+                            Intent.createChooser(shareIntent, "Chia sẻ diagnostic dump"),
+                            "Không thể mở hộp thoại chia sẻ",
+                        )
+                    },
+                    contentPadding = innerPadding,
+                )
+            }
+        }
+    }
+
+    pendingFriction?.let { action ->
+        FrictionConfirmDialog(
+            title = action.title,
+            cooldownSeconds = uiState.config.strictCooldownSeconds,
+            onConfirm = {
+                pendingFriction = null
+                action.onConfirm()
+            },
+            onDismiss = { pendingFriction = null },
+        )
+    }
+}

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagReportViewIds|flagRetrieveInteractiveWindows"
+    android:canRetrieveWindowContent="true"
+    android:description="@string/accessibility_service_description"
+    android:notificationTimeout="250"
+    android:packageNames="com.ss.android.ugc.trill,com.zhiliaoapp.musically,com.ss.android.ugc.trill.go,com.zhiliaoapp.musically.go,com.ss.android.ugc.aweme,com.google.android.youtube,app.revanced.android.youtube,com.facebook.katana,com.facebook.lite,com.android.chrome,com.chrome.beta,com.chrome.dev,com.brave.browser,com.microsoft.emmx,org.mozilla.firefox,org.mozilla.firefox_beta,com.sec.android.app.sbrowser,com.coccoc.trinhduyet,com.opera.browser,com.opera.mini.native,com.kiwibrowser.browser,com.vivaldi.browser,com.duckduckgo.mobile.android" />

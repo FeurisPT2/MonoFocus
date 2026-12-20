@@ -1,0 +1,6 @@
+id=monofocus
+name=MonoFocus Systemless Hosts & Root Companion
+version=v0.1.0
+versionCode=1
+author=MonoFocus
+description=Dynamic bind-mount hosts blocker for TikTok/Douyin (AdAway-compatible, instant toggle) plus emergency TikTok unsuspend action.

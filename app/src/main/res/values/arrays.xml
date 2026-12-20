@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string-array name="xposed_scope">
+        <item>com.ss.android.ugc.trill</item>
+        <item>com.zhiliaoapp.musically</item>
+        <item>com.ss.android.ugc.trill.go</item>
+        <item>com.zhiliaoapp.musically.go</item>
+        <item>com.ss.android.ugc.aweme</item>
+        <item>com.google.android.youtube</item>
+        <item>app.revanced.android.youtube</item>
+        <item>com.facebook.katana</item>
+        <item>com.facebook.lite</item>
+    </string-array>
+</resources>
