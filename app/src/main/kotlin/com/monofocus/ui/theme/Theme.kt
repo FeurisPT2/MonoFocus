@@ -1,7 +1,9 @@
 package com.monofocus.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -12,34 +14,52 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 @Immutable
 data class MonoFocusStatusColors(
     val emerald: Color,
     val emeraldContainer: Color,
+    val emeraldBorder: Color,
     val amber: Color,
     val amberContainer: Color,
+    val amberBorder: Color,
     val crimson: Color,
     val crimsonContainer: Color,
+    val crimsonBorder: Color,
 )
+
+object MonoFocusRadii {
+    val Hero = 20.dp
+    val Card = 16.dp
+    val Inner = 12.dp
+    val Small = 10.dp
+    val Badge = 6.dp
+}
 
 private val DarkStatusColors = MonoFocusStatusColors(
     emerald = Color(0xFF34D399),
     emeraldContainer = Color(0xFF0A291E),
+    emeraldBorder = Color(0xFF34D399).copy(alpha = 0.35f),
     amber = Color(0xFFFBBF24),
     amberContainer = Color(0xFF2D2006),
+    amberBorder = Color(0xFFFBBF24).copy(alpha = 0.38f),
     crimson = Color(0xFFF87171),
     crimsonContainer = Color(0xFF311012),
+    crimsonBorder = Color(0xFFF87171).copy(alpha = 0.38f),
 )
 
 private val LightStatusColors = MonoFocusStatusColors(
     emerald = Color(0xFF047857),
     emeraldContainer = Color(0xFFD1FAE5),
+    emeraldBorder = Color(0xFF047857).copy(alpha = 0.35f),
     amber = Color(0xFFB45309),
     amberContainer = Color(0xFFFEF3C7),
+    amberBorder = Color(0xFFB45309).copy(alpha = 0.38f),
     crimson = Color(0xFFB91C1C),
     crimsonContainer = Color(0xFFFEE2E2),
+    crimsonBorder = Color(0xFFB91C1C).copy(alpha = 0.38f),
 )
 
 private val MonoDarkColorScheme = darkColorScheme(
@@ -94,22 +114,35 @@ private val MonoLightColorScheme = lightColorScheme(
     onError = Color(0xFFFFFFFF),
 )
 
+private val MonoShapes = Shapes(
+    small = RoundedCornerShape(MonoFocusRadii.Small),
+    medium = RoundedCornerShape(MonoFocusRadii.Card),
+    large = RoundedCornerShape(MonoFocusRadii.Hero),
+)
+
 private val MonoTypography = Typography(
     headlineMedium = TextStyle(
         fontSize = 26.sp,
         lineHeight = 32.sp,
         fontWeight = FontWeight.Bold,
         letterSpacing = (-0.5).sp,
+        fontFeatureSettings = "tnum",
     ),
     titleLarge = TextStyle(
         fontSize = 20.sp,
         lineHeight = 26.sp,
         fontWeight = FontWeight.SemiBold,
         letterSpacing = (-0.2).sp,
+        fontFeatureSettings = "tnum",
     ),
     titleMedium = TextStyle(
         fontSize = 16.sp,
         lineHeight = 22.sp,
+        fontWeight = FontWeight.SemiBold,
+    ),
+    titleSmall = TextStyle(
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
         fontWeight = FontWeight.SemiBold,
     ),
     bodyMedium = TextStyle(
@@ -122,10 +155,21 @@ private val MonoTypography = Typography(
         lineHeight = 16.sp,
         fontWeight = FontWeight.Normal,
     ),
+    labelLarge = TextStyle(
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+        fontWeight = FontWeight.Medium,
+    ),
     labelMedium = TextStyle(
         fontSize = 12.sp,
         lineHeight = 16.sp,
         fontWeight = FontWeight.Medium,
+    ),
+    labelSmall = TextStyle(
+        fontSize = 11.sp,
+        lineHeight = 14.sp,
+        fontWeight = FontWeight.Medium,
+        letterSpacing = 0.4.sp,
     ),
 )
 
@@ -147,6 +191,7 @@ fun MonoFocusTheme(
     CompositionLocalProvider(LocalMonoFocusStatusColors provides statusColors) {
         MaterialTheme(
             colorScheme = colorScheme,
+            shapes = MonoShapes,
             typography = MonoTypography,
             content = content,
         )

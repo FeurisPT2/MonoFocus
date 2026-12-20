@@ -10,20 +10,26 @@ import com.monofocus.core.model.BlockMode
 import com.monofocus.core.model.BlockTarget
 import com.monofocus.core.model.EngineStatus
 import com.monofocus.core.model.ScheduleRule
+import com.monofocus.core.model.Weekday
+import com.monofocus.core.policy.ScheduleEvaluator
 import com.monofocus.di.AppContainer
 import com.monofocus.service.MonoFocusAccessibilityService
 import com.monofocus.service.accessibility.AccessibilityServiceStatus
 import com.monofocus.service.vpn.PrivateDnsDetector
 import com.monofocus.service.vpn.PrivateDnsStatus
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDateTime
@@ -50,10 +56,18 @@ class MonoFocusViewModel(
 ) : ViewModel() {
 
     private val probeState = MutableStateFlow(SystemProbeState())
+    private var refreshJob: Job? = null
     private val _snackbarMessages = Channel<String>(Channel.BUFFERED)
     val snackbarMessages: Flow<String> = _snackbarMessages.receiveAsFlow()
 
-    val uiState: StateFlow<MonoFocusUiState> = combine(
+    private val currentMinuteFlow: Flow<LocalDateTime> = flow {
+        while (true) {
+            emit(LocalDateTime.now())
+            delay(30_000L)
+        }
+    }
+
+    private val baseStateFlow = combine(
         container.focusConfigRepository.configFlow,
         container.statsRepository.observeSummary(),
         container.statsRepository.observeRecentEvents(30),
@@ -78,6 +92,54 @@ class MonoFocusViewModel(
             diagnosticDump = probe.diagnosticDump,
             isRefreshingStatus = probe.isRefreshing,
         )
+    }
+
+    val uiState: StateFlow<MonoFocusUiState> = combine(
+        baseStateFlow,
+        currentMinuteFlow,
+    ) { base, now ->
+        val config = base.config
+        val stats = base.stats
+        val weekday = Weekday.fromJavaDayOfWeek(now.dayOfWeek)
+        val minuteOfDay = now.hour * 60 + now.minute
+
+        val targetStatuses = BlockTarget.entries.associateWith { target ->
+            val mode = config.targetModes[target] ?: BlockMode.DISABLED
+            val targetTransition = if (config.masterEnabled && mode == BlockMode.SCHEDULED) {
+                ScheduleEvaluator.nextTransitionTime(
+                    rules = config.schedules.filter { target in it.targets },
+                    now = now,
+                )?.let { UiFormatters.formatNextTransition(it, now) }
+            } else {
+                null
+            }
+            TargetLiveStatus(
+                isBlockedNow = container.blockPolicyEvaluator.isTargetBlocked(target, config, now),
+                hasUnconfiguredSchedule = container.blockPolicyEvaluator.hasUnconfiguredScheduleWarning(target, config),
+                nextTransitionLabel = targetTransition,
+            )
+        }
+
+        val activeScheduleCount = config.schedules.count { rule ->
+            ScheduleEvaluator.isRuleActiveAt(rule, weekday, minuteOfDay)
+        }
+        val nextTransitionLabel = ScheduleEvaluator.nextTransitionTime(config.schedules, now)
+            ?.let { UiFormatters.formatNextTransition(it, now) }
+        val dailyAverage7d = stats.last7DaysCount / 7.0
+        val activeDays7d = stats.dailyCounts.count { it.count > 0 }
+        val topTarget7d = stats.countsByTarget
+            .maxByOrNull { it.value }
+            ?.takeIf { it.value > 0 }
+            ?.key
+
+        base.copy(
+            targetStatuses = targetStatuses,
+            activeScheduleCount = activeScheduleCount,
+            nextTransitionLabel = nextTransitionLabel,
+            dailyAverage7d = dailyAverage7d,
+            activeDays7d = activeDays7d,
+            topTarget7d = topTarget7d,
+        )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
@@ -89,7 +151,8 @@ class MonoFocusViewModel(
     }
 
     fun refreshSystemStatus() {
-        viewModelScope.launch {
+        refreshJob?.cancel()
+        refreshJob = viewModelScope.launch {
             probeState.value = probeState.value.copy(isRefreshing = true)
             val result = withContext(Dispatchers.IO) {
                 val a11yEnabled = AccessibilityServiceStatus.isEnabled(appContext)
@@ -112,7 +175,9 @@ class MonoFocusViewModel(
                     isRefreshing = false,
                 )
             }
-            probeState.value = result
+            if (isActive) {
+                probeState.value = result
+            }
         }
     }
 

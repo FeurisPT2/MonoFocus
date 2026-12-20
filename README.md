@@ -21,13 +21,13 @@
 Tải bản build mới nhất tại **[GitHub Releases](https://github.com/FeurisPT2/MonoFocus/releases)**.
 
 ### Chế độ Non-Root (Mọi máy Android 8.0+)
-1. Cài đặt **`MonoFocus-v0.1.1-release.apk`** (đã ký số sẵn, tối ưu bằng R8 ~1.5 MB).
+1. Cài đặt **`MonoFocus-v0.1.2-release.apk`** (đã ký số sẵn, tối ưu bằng R8 ~1.6 MB).
 2. Mở tab **Engine → Mở Accessibility** và bật **MonoFocus**.
    - **Android 13–15 (Restricted Settings):** Nếu công tắc bị khóa, nhấn **App Info → dấu 3 chấm góc phải → Cho phép cài đặt bị hạn chế (Allow restricted settings)** rồi quay lại bật Accessibility.
 3. (Tùy chọn) Bật **Local DNS VPN** để chặn DNS TikTok trên toàn máy. Nếu có cảnh báo **Private DNS (DoT)**, hãy tắt Private DNS để tránh bypass cổng 853.
 
 ### Chế độ Root / LSPosed / Magisk-KSU
-1. Flash **`MonoFocus-Root-Module-v0.1.1.zip`** trong **Magisk / KernelSU / APatch** — module đã **tích hợp sẵn `MonoFocus.apk` đã ký số** và sẽ **tự động cài đặt app** ngay khi flash (hoặc ở lần khởi động kế tiếp nếu flash từ Recovery).
+1. Flash **`MonoFocus-Root-Module-v0.1.2.zip`** trong **Magisk / KernelSU / APatch** — module đã **tích hợp sẵn `MonoFocus.apk` đã ký số** và sẽ **tự động cài đặt app** ngay khi flash (hoặc ở lần khởi động kế tiếp nếu flash từ Recovery).
    - *Lưu ý:* Nếu máy đang cài bản `debug.apk` cũ (khác chữ ký), hãy gỡ bản cũ trước rồi flash/khởi động lại.
 2. Mở **LSPosed Manager**, kích hoạt module **MonoFocus** và tích chọn các app mục tiêu (scope đã khai báo sẵn 9 package), sau đó khởi động lại app mục tiêu.
 3. Trong tab **Engine**, bạn có thể bật thêm **UID Firewall (`iptables`/`ip6tables`)**, **cấp quyền Accessibility 1 chạm**, hoặc **pm suspend** TikTok (có nút **Unsuspend khẩn cấp** trong cả app lẫn `action.sh`).

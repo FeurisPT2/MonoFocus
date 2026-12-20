@@ -8,6 +8,7 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material.icons.Icons
@@ -16,6 +17,7 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -32,10 +34,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -59,16 +63,17 @@ private enum class MonoFocusDestination(
     val title: String,
     val icon: ImageVector,
 ) {
-    FOCUS("focus", "Focus", "MonoFocus", Icons.Default.Home),
+    FOCUS("focus", "Bảo vệ", "MonoFocus", Icons.Default.Home),
     SCHEDULE("schedule", "Lịch", "Lịch trình", Icons.Default.DateRange),
     STATS("stats", "Thống kê", "Thống kê", Icons.Default.Info),
     ENGINE("engine", "Engine", "Engine & Root", Icons.Default.Settings),
 }
 
-private data class PendingFrictionAction(
-    val title: String,
-    val onConfirm: () -> Unit,
-)
+private enum class PendingFrictionType {
+    DISABLE_MASTER,
+    DISABLE_STRICT_MODE,
+    DISABLE_TARGET,
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -85,7 +90,21 @@ fun MonoFocusApp(
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    var pendingFriction by remember { mutableStateOf<PendingFrictionAction?>(null) }
+
+    var pendingFrictionKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingFrictionTargetKey by rememberSaveable { mutableStateOf<String?>(null) }
+
+    val pendingFrictionType = pendingFrictionKey?.let { key ->
+        PendingFrictionType.entries.firstOrNull { it.name == key }
+    }
+    val pendingFrictionTarget = pendingFrictionTargetKey?.let { key ->
+        BlockTarget.entries.firstOrNull { it.name == key }
+    }
+
+    fun clearPendingFriction() {
+        pendingFrictionKey = null
+        pendingFrictionTargetKey = null
+    }
 
     val vpnPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult(),
@@ -122,37 +141,57 @@ fun MonoFocusApp(
             .onFailure { viewModel.showMessage(fallbackMessage) }
     }
 
+    fun navigateTopLevel(route: String) {
+        navController.navigate(route) {
+            popUpTo(navController.graph.findStartDestination().id) {
+                saveState = true
+            }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         topBar = {
-            TopAppBar(
-                title = { Text(currentDestination.title) },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    titleContentColor = MaterialTheme.colorScheme.onBackground,
-                ),
-            )
+            Column {
+                TopAppBar(
+                    title = {
+                        Text(
+                            text = currentDestination.title,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.background,
+                        titleContentColor = MaterialTheme.colorScheme.onBackground,
+                    ),
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            }
         },
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         bottomBar = {
-            NavigationBar(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            ) {
-                MonoFocusDestination.entries.forEach { dest ->
-                    NavigationBarItem(
-                        selected = currentRoute == dest.route,
-                        onClick = {
-                            navController.navigate(dest.route) {
-                                popUpTo(navController.graph.findStartDestination().id) {
-                                    saveState = true
-                                }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
-                        icon = { Icon(imageVector = dest.icon, contentDescription = dest.label) },
-                        label = { Text(dest.label) },
-                    )
+            Column {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                NavigationBar(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                ) {
+                    MonoFocusDestination.entries.forEach { dest ->
+                        NavigationBarItem(
+                            selected = currentRoute == dest.route,
+                            onClick = { navigateTopLevel(dest.route) },
+                            icon = { Icon(imageVector = dest.icon, contentDescription = null) },
+                            label = {
+                                Text(
+                                    text = dest.label,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            },
+                        )
+                    }
                 }
             }
         },
@@ -167,31 +206,24 @@ fun MonoFocusApp(
             composable(MonoFocusDestination.FOCUS.route) {
                 FocusScreen(
                     uiState = uiState,
-                    hasScheduleWarning = { target -> viewModel.hasScheduleWarning(target) },
                     onToggleMaster = { enabled ->
                         if (!enabled && viewModel.requiresFrictionToDisable()) {
-                            pendingFriction = PendingFrictionAction(
-                                title = "Tạm tắt MonoFocus?",
-                                onConfirm = { viewModel.setMasterEnabled(false) },
-                            )
+                            pendingFrictionKey = PendingFrictionType.DISABLE_MASTER.name
+                            pendingFrictionTargetKey = null
                         } else {
                             viewModel.setMasterEnabled(enabled)
                         }
                     },
                     onSelectTargetMode = { target: BlockTarget, mode: BlockMode ->
                         if (mode == BlockMode.DISABLED && viewModel.requiresFrictionToDisable(target)) {
-                            pendingFriction = PendingFrictionAction(
-                                title = "Tắt chặn ${UiFormatters.targetLabel(target)}?",
-                                onConfirm = { viewModel.setTargetMode(target, mode) },
-                            )
+                            pendingFrictionKey = PendingFrictionType.DISABLE_TARGET.name
+                            pendingFrictionTargetKey = target.name
                         } else {
                             viewModel.setTargetMode(target, mode)
                         }
                     },
                     onOpenEngineSetup = {
-                        navController.navigate(MonoFocusDestination.ENGINE.route) {
-                            launchSingleTop = true
-                        }
+                        navigateTopLevel(MonoFocusDestination.ENGINE.route)
                     },
                     contentPadding = innerPadding,
                 )
@@ -272,10 +304,8 @@ fun MonoFocusApp(
                     onToggleBlockToast = viewModel::setBlockToastEnabled,
                     onToggleStrictMode = { enabled ->
                         if (!enabled && viewModel.requiresFrictionToDisable()) {
-                            pendingFriction = PendingFrictionAction(
-                                title = "Tắt Strict Mode?",
-                                onConfirm = { viewModel.setStrictMode(false) },
-                            )
+                            pendingFrictionKey = PendingFrictionType.DISABLE_STRICT_MODE.name
+                            pendingFrictionTargetKey = null
                         } else {
                             viewModel.setStrictMode(enabled)
                         }
@@ -304,15 +334,33 @@ fun MonoFocusApp(
         }
     }
 
-    pendingFriction?.let { action ->
+    if (pendingFrictionType != null) {
+        val dialogTitle = when (pendingFrictionType) {
+            PendingFrictionType.DISABLE_MASTER -> "Tạm tắt MonoFocus?"
+            PendingFrictionType.DISABLE_STRICT_MODE -> "Tắt Strict Mode?"
+            PendingFrictionType.DISABLE_TARGET -> {
+                val targetName = pendingFrictionTarget?.let(UiFormatters::targetLabel) ?: "nền tảng này"
+                "Tắt chặn $targetName?"
+            }
+        }
         FrictionConfirmDialog(
-            title = action.title,
+            title = dialogTitle,
             cooldownSeconds = uiState.config.strictCooldownSeconds,
             onConfirm = {
-                pendingFriction = null
-                action.onConfirm()
+                val actionType = pendingFrictionType
+                val target = pendingFrictionTarget
+                clearPendingFriction()
+                when (actionType) {
+                    PendingFrictionType.DISABLE_MASTER -> viewModel.setMasterEnabled(false)
+                    PendingFrictionType.DISABLE_STRICT_MODE -> viewModel.setStrictMode(false)
+                    PendingFrictionType.DISABLE_TARGET -> {
+                        if (target != null) {
+                            viewModel.setTargetMode(target, BlockMode.DISABLED)
+                        }
+                    }
+                }
             },
-            onDismiss = { pendingFriction = null },
+            onDismiss = ::clearPendingFriction,
         )
     }
 }

@@ -6,13 +6,23 @@ import com.monofocus.core.model.BlockMode
 import com.monofocus.core.model.BlockTarget
 import com.monofocus.core.model.EngineStatus
 import com.monofocus.core.model.FocusConfig
+import com.monofocus.core.model.ScheduleRule
 import com.monofocus.core.model.StatsSummary
 import com.monofocus.core.model.Weekday
 import com.monofocus.service.vpn.PrivateDnsDetector
 import com.monofocus.service.vpn.PrivateDnsStatus
 import java.time.Instant
+import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlin.math.round
+
+data class TargetLiveStatus(
+    val isBlockedNow: Boolean = false,
+    val hasUnconfiguredSchedule: Boolean = false,
+    val nextTransitionLabel: String? = null,
+)
 
 data class MonoFocusUiState(
     val config: FocusConfig = FocusConfig(),
@@ -26,6 +36,12 @@ data class MonoFocusUiState(
     ),
     val diagnosticDump: String? = null,
     val isRefreshingStatus: Boolean = false,
+    val targetStatuses: Map<BlockTarget, TargetLiveStatus> = emptyMap(),
+    val activeScheduleCount: Int = 0,
+    val nextTransitionLabel: String? = null,
+    val dailyAverage7d: Double = 0.0,
+    val activeDays7d: Int = 0,
+    val topTarget7d: BlockTarget? = null,
 )
 
 object FrictionGuard {
@@ -107,6 +123,7 @@ object UiFormatters {
     }
 
     fun formatDaysSummary(days: Set<Weekday>): String {
+        if (days.isEmpty()) return "Chưa chọn ngày"
         if (days.size == Weekday.entries.size) return "Mỗi ngày"
         val weekdaysOnly = setOf(
             Weekday.MONDAY,
@@ -117,5 +134,36 @@ object UiFormatters {
         )
         if (days == weekdaysOnly) return "T2 – T6"
         return days.sortedBy { it.isoDayOfWeek }.joinToString(", ") { weekdayShortLabel(it) }
+    }
+
+    fun ruleDurationMinutes(rule: ScheduleRule): Int {
+        val start = rule.startMinuteOfDay.coerceIn(0, 1439)
+        val end = rule.endMinuteOfDay.coerceIn(0, 1439)
+        return when {
+            start == end -> 0
+            end > start -> end - start
+            else -> (1440 - start) + end
+        }
+    }
+
+    fun formatNextTransition(transition: LocalDateTime, now: LocalDateTime): String {
+        val timeText = formatMinuteOfDay(transition.hour * 60 + transition.minute)
+        val transitionDate = transition.toLocalDate()
+        val today = now.toLocalDate()
+        return when (transitionDate) {
+            today -> "Hôm nay $timeText"
+            today.plusDays(1) -> "Ngày mai $timeText"
+            else -> "${weekdayShortLabel(Weekday.fromJavaDayOfWeek(transition.dayOfWeek))} $timeText"
+        }
+    }
+
+    fun formatDailyAverage(avg: Double): String {
+        val safe = avg.coerceAtLeast(0.0)
+        val rounded = round(safe * 10.0) / 10.0
+        return if (rounded % 1.0 == 0.0) {
+            rounded.toInt().toString()
+        } else {
+            String.format(Locale.US, "%.1f", rounded)
+        }
     }
 }

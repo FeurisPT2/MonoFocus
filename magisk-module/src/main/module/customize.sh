@@ -3,7 +3,7 @@ CONFIG_DIR="/data/adb/monofocus"
 CONFIG_FILE="$CONFIG_DIR/config.env"
 HOSTS_SRC="$MODPATH/hosts/tiktok.hosts"
 
-ui_print "- Installing MonoFocus Systemless Hosts & Root Companion (v0.1.1)"
+ui_print "- Installing MonoFocus Systemless Hosts & Root Companion (v0.1.2)"
 
 mkdir -p "$CONFIG_DIR"
 
