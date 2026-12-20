@@ -1,10 +1,11 @@
 package com.monofocus.ui.screens
 
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
+import android.content.ContentResolver
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -14,18 +15,18 @@ import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -34,47 +35,82 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.monofocus.core.data.repository.StatsAggregator
 import com.monofocus.core.model.BlockEvent
 import com.monofocus.core.model.BlockMechanism
 import com.monofocus.core.model.BlockTarget
-import com.monofocus.core.model.DailyBlockCount
 import com.monofocus.ui.MonoFocusUiState
 import com.monofocus.ui.UiFormatters
+import com.monofocus.ui.components.DailyOverview
 import com.monofocus.ui.components.PlatformMonogram
 import com.monofocus.ui.components.SectionCard
 import com.monofocus.ui.components.StatusPill
 import com.monofocus.ui.theme.MonoFocusThemeDefaults
+import java.time.LocalDate
+import java.time.ZoneId
 import kotlin.math.roundToInt
 
 @Composable
 fun StatsScreen(
     uiState: MonoFocusUiState,
     onClearStats: () -> Unit,
+    onExportStats: (Uri) -> Unit,
+    onMessage: (String) -> Unit,
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
 ) {
-    var confirmClear by remember { mutableStateOf(false) }
+    val createCsv = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        if (uri != null) {
+            if (uri.scheme == ContentResolver.SCHEME_CONTENT) onExportStats(uri)
+            else onMessage("Nơi lưu tệp CSV không hợp lệ.")
+        }
+    }
+    StatsContent(
+        uiState = uiState,
+        onClearStats = onClearStats,
+        onCreateCsv = {
+            try {
+                createCsv.launch("MonoFocus-${LocalDate.now()}.csv")
+            } catch (_: RuntimeException) {
+                onMessage("Không thể mở trình chọn nơi lưu tệp CSV.")
+            }
+        },
+        contentPadding = contentPadding,
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun StatsContent(
+    uiState: MonoFocusUiState,
+    onClearStats: () -> Unit,
+    onCreateCsv: () -> Unit,
+    contentPadding: PaddingValues,
+    modifier: Modifier = Modifier,
+) {
+    var confirmClear by rememberSaveable { mutableStateOf(false) }
+    val today = uiState.stats.dailyCounts.lastOrNull()?.dateIso
+    var selectedDate by rememberSaveable(today) { mutableStateOf(today) }
+    var logTarget by rememberSaveable { mutableStateOf<String?>(null) }
     val stats = uiState.stats
+    val selectedDay = stats.dailyCounts.firstOrNull { it.dateIso == selectedDate && stats.last7DaysCount > 0 }
+    val period = selectedDay?.let { UiFormatters.formatShortDateLabel(it.dateIso) } ?: "7 ngày"
+    val targets = selectedDay?.countsByTarget ?: stats.countsByTarget
+    val mechanisms = selectedDay?.countsByMechanism ?: stats.countsByMechanism
+    val periodCount = selectedDay?.count ?: stats.last7DaysCount
+    val recentEvents = uiState.filteredRecentEvents(selectedDay?.dateIso, logTarget)
     val statusColors = MonoFocusThemeDefaults.statusColors
     val layoutDirection = LocalLayoutDirection.current
-    val dailyAverage = uiState.dailyAverage7d
     val activeDays = uiState.activeDays7d
     val topTarget = uiState.topTarget7d
 
@@ -88,77 +124,47 @@ fun StatsScreen(
         ),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item(key = "kpi_row", contentType = "kpi") {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                KpiTile(label = "Hôm nay", value = stats.todayCount.toString(), modifier = Modifier.weight(1f))
-                KpiTile(label = "7 ngày", value = stats.last7DaysCount.toString(), modifier = Modifier.weight(1f))
-                KpiTile(label = "Tất cả", value = stats.totalCount.toString(), modifier = Modifier.weight(1f))
+        item(key = "daily_chart") {
+            DailyOverview(uiState, selected = selectedDay, selectDay = { selectedDate = it?.dateIso })
+        }
+
+        item(key = "breakdown_target", contentType = "breakdown") {
+            BreakdownCard(
+                title = "Theo nền tảng · $period",
+                entries = BlockTarget.entries.map { target ->
+                    UiFormatters.targetLabel(target) to (targets[target] ?: 0)
+                },
+                totalReference = periodCount,
+            )
+        }
+
+        if (mechanisms.isNotEmpty()) {
+            item(key = "breakdown_mechanism", contentType = "breakdown") {
+                val mechEntries = BlockMechanism.entries
+                    .mapNotNull { mech ->
+                        val count = mechanisms[mech] ?: return@mapNotNull null
+                        UiFormatters.mechanismLabel(mech) to count
+                    }
+                BreakdownCard(
+                    title = "Theo cơ chế chặn · $period",
+                    entries = mechEntries,
+                    totalReference = periodCount,
+                )
             }
         }
 
-        item(key = "saved_time", contentType = "banner") {
-            SectionCard(
-                containerColor = statusColors.emeraldContainer,
-                borderColor = statusColors.emeraldBorder,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.Top,
-                    ) {
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                        ) {
-                            Text(
-                                text = "Thời gian tập trung ước tính",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = UiFormatters.formatSavedDuration(stats.estimatedSavedMinutes),
-                                style = MaterialTheme.typography.headlineMedium.copy(fontFeatureSettings = "tnum"),
-                                color = statusColors.emerald,
-                                maxLines = 1,
-                                softWrap = false,
-                            )
-                        }
-                        StatusPill(
-                            text = "7 ngày",
-                            color = statusColors.emerald,
-                            containerColor = statusColors.emerald.copy(alpha = 0.14f),
-                            showDot = false,
-                        )
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "TB ${UiFormatters.formatDailyAverage(dailyAverage)} lượt/ngày",
-                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                            color = statusColors.emerald,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Text(
-                            text = "$activeDays/7 ngày có chặn",
-                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
+        if (stats.last7DaysCount > 0) item(key = "weekly_summary") {
+            SectionCard {
+                Text("Trong 7 ngày qua", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "Ước tính tiết kiệm ${UiFormatters.formatSavedDuration(stats.estimatedSavedMinutes)}",
+                    style = MaterialTheme.typography.titleLarge, color = statusColors.emerald,
+                )
+                Text(
+                    "$activeDays ngày có lượt chặn · Tính ${StatsAggregator.DEFAULT_MINUTES_SAVED_PER_BLOCK} phút mỗi lượt",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
+                )
             }
         }
 
@@ -183,10 +189,10 @@ fun StatsScreen(
                             size = 28.dp,
                         )
                         Text(
-                            text = "${UiFormatters.targetLabel(topTarget)} chiếm $sharePercent% · 7 ngày",
+                            text = "${UiFormatters.targetLabel(topTarget)} chiếm $sharePercent% trong 7 ngày",
                             style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
                             fontWeight = FontWeight.Medium,
-                            maxLines = 1,
+                            maxLines = 3,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
@@ -202,104 +208,72 @@ fun StatsScreen(
             }
         }
 
-        item(key = "chart_7d", contentType = "chart") {
-            SectionCard(modifier = Modifier.fillMaxWidth()) {
-                Column(
+        item(key = "recent_header", contentType = "header") {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Biểu đồ 7 ngày",
+                            text = if (selectedDay == null) "Nhật ký" else "Nhật ký · $period",
                             style = MaterialTheme.typography.titleMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
-                        if (stats.last7DaysCount > 0) {
+                        if (stats.totalCount > 0) {
                             Text(
-                                text = "Chạm cột để xem",
-                                style = MaterialTheme.typography.labelSmall,
+                                text = "Tổng ${stats.totalCount} lượt",
+                                style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                softWrap = false,
                             )
                         }
                     }
-                    WeeklyBarChart(
-                        dailyCounts = stats.dailyCounts,
-                        last7DaysCount = stats.last7DaysCount,
-                        dailyAverage = dailyAverage,
+                    if (stats.totalCount > 0) {
+                        OutlinedButton(onClick = onCreateCsv) { Text("Xuất CSV") }
+                        IconButton(onClick = { confirmClear = true }) {
+                            Icon(
+                                imageVector = Icons.Default.Delete,
+                                contentDescription = "Xóa toàn bộ thống kê",
+                                tint = statusColors.crimson,
+                            )
+                        }
+                    }
+                }
+                if (uiState.recentEvents.isNotEmpty()) {
+                    Text(
+                        text = "Hiện ${recentEvents.size} trong ${uiState.recentEvents.size} lượt gần nhất. CSV gồm toàn bộ lịch sử.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                }
-            }
-        }
-
-        item(key = "breakdown_target", contentType = "breakdown") {
-            BreakdownCard(
-                title = "Phân bổ theo nền tảng (7 ngày)",
-                entries = BlockTarget.entries.map { target ->
-                    UiFormatters.targetLabel(target) to (stats.countsByTarget[target] ?: 0)
-                },
-                totalReference = stats.last7DaysCount,
-            )
-        }
-
-        if (stats.countsByMechanism.isNotEmpty()) {
-            item(key = "breakdown_mechanism", contentType = "breakdown") {
-                val mechEntries = BlockMechanism.entries
-                    .mapNotNull { mech ->
-                        val count = stats.countsByMechanism[mech] ?: return@mapNotNull null
-                        UiFormatters.mechanismLabel(mech) to count
-                    }
-                BreakdownCard(
-                    title = "Phân bổ theo cơ chế chặn (7 ngày)",
-                    entries = mechEntries,
-                    totalReference = stats.last7DaysCount,
-                )
-            }
-        }
-
-        item(key = "recent_header", contentType = "header") {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "Nhật ký gần nhất",
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (stats.totalCount > 0) {
-                    OutlinedButton(onClick = { confirmClear = true }) {
-                        Icon(
-                            imageVector = Icons.Default.Delete,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        FilterChip(
+                            selected = logTarget == null,
+                            onClick = { logTarget = null },
+                            label = { Text("Tất cả") },
                         )
-                        Spacer(modifier = Modifier.size(6.dp))
-                        Text(
-                            text = "Xóa",
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        BlockTarget.entries.forEach { target ->
+                            FilterChip(
+                                selected = logTarget == target.name,
+                                onClick = { logTarget = target.name.takeUnless { it == logTarget } },
+                                label = { Text(UiFormatters.targetLabel(target)) },
+                            )
+                        }
                     }
                 }
             }
         }
 
-        if (uiState.recentEvents.isEmpty()) {
+        if (recentEvents.isEmpty()) {
             item(key = "no_events", contentType = "empty") {
                 SectionCard(modifier = Modifier.fillMaxWidth()) {
                     Text(
-                        text = "Chưa có lượt chặn nào được ghi nhận.",
+                        text = if (uiState.recentEvents.isEmpty()) {
+                            "Chưa có lượt chặn nào được ghi nhận."
+                        } else {
+                            "Không có lượt chặn nào khớp với bộ lọc trong nhật ký gần nhất."
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -307,11 +281,11 @@ fun StatsScreen(
             }
         } else {
             items(
-                items = uiState.recentEvents,
+                items = recentEvents,
                 key = { it.id },
                 contentType = { "block_event" },
             ) { event ->
-                BlockEventRow(event = event)
+                BlockEventRow(event = event, zoneId = stats.zoneId)
             }
         }
     }
@@ -320,11 +294,13 @@ fun StatsScreen(
         AlertDialog(
             onDismissRequest = { confirmClear = false },
             title = { Text("Xóa toàn bộ thống kê?") },
-            text = { Text("Nhật ký lượt chặn sẽ bị xóa vĩnh viễn khỏi thiết bị.") },
+            text = { Text("Tất cả lượt chặn trên thiết bị sẽ bị xóa vĩnh viễn, kể cả những lượt ngoài bộ lọc. Lịch trình và cài đặt được giữ nguyên.") },
             confirmButton = {
                 Button(
                     onClick = {
                         confirmClear = false
+                        selectedDate = today
+                        logTarget = null
                         onClearStats()
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = statusColors.crimson),
@@ -338,238 +314,6 @@ fun StatsScreen(
                 }
             },
         )
-    }
-}
-
-@Composable
-private fun KpiTile(
-    label: String,
-    value: String,
-    modifier: Modifier = Modifier,
-) {
-    SectionCard(
-        modifier = modifier,
-        contentPadding = PaddingValues(14.dp),
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                text = value,
-                style = MaterialTheme.typography.headlineMedium.copy(fontFeatureSettings = "tnum"),
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
-
-@Composable
-private fun WeeklyBarChart(
-    dailyCounts: List<DailyBlockCount>,
-    last7DaysCount: Int,
-    dailyAverage: Double,
-) {
-    val barColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
-    val selectedBarColor = MaterialTheme.colorScheme.primary
-    val todayColor = MonoFocusThemeDefaults.statusColors.emerald
-    val trackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-    val avgLineColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
-
-    if (dailyCounts.isEmpty() || last7DaysCount <= 0) {
-        Text(
-            text = "Chưa có lượt chặn nào trong 7 ngày qua. Biểu đồ sẽ xuất hiện khi MonoFocus chặn nội dung đầu tiên.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        return
-    }
-
-    var selectedIndex by remember(dailyCounts) { mutableStateOf<Int?>(null) }
-    val maxCount = (dailyCounts.maxOfOrNull { it.count } ?: 0).coerceAtLeast(1)
-    val peakIndex = remember(dailyCounts, maxCount) {
-        dailyCounts.indexOfFirst { it.count == maxCount && it.count > 0 }
-    }
-    val chartDescription = remember(dailyCounts, last7DaysCount, dailyAverage, peakIndex) {
-        val todayCount = dailyCounts.lastOrNull()?.count ?: 0
-        val peakText = dailyCounts.getOrNull(peakIndex)?.let {
-            "cao nhất ${it.count} lượt ngày ${UiFormatters.formatShortDateLabel(it.dateIso)}"
-        } ?: ""
-        "Biểu đồ 7 ngày: tổng $last7DaysCount lượt chặn, trung bình ${UiFormatters.formatDailyAverage(dailyAverage)} lượt mỗi ngày, hôm nay $todayCount lượt${if (peakText.isNotEmpty()) ", $peakText" else ""}."
-    }
-
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(modifier = Modifier.fillMaxWidth()) {
-            dailyCounts.forEachIndexed { index, day ->
-                val isToday = index == dailyCounts.lastIndex
-                val isSelected = index == selectedIndex
-                val isPeak = index == peakIndex
-                val showValue = isSelected || (day.count > 0 && (isToday || isPeak))
-                Text(
-                    text = if (showValue) day.count.toString() else "",
-                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                    color = when {
-                        isToday -> todayColor
-                        isSelected -> MaterialTheme.colorScheme.onSurface
-                        else -> MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    fontWeight = if (isToday || isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    softWrap = false,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
-
-        Canvas(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(124.dp)
-                .pointerInput(dailyCounts) {
-                    detectTapGestures { offset ->
-                        val slotCount = dailyCounts.size.coerceAtLeast(1)
-                        val slotWidth = size.width.toFloat() / slotCount.toFloat()
-                        if (slotWidth > 0f) {
-                            val tappedIndex = (offset.x / slotWidth)
-                                .toInt()
-                                .coerceIn(0, dailyCounts.lastIndex)
-                            selectedIndex = if (selectedIndex == tappedIndex) null else tappedIndex
-                        }
-                    }
-                }
-                .clearAndSetSemantics {
-                    contentDescription = chartDescription
-                },
-        ) {
-            val slotCount = dailyCounts.size.coerceAtLeast(1)
-            val slotWidth = size.width / slotCount
-            val barWidth = (slotWidth * 0.54f).coerceAtLeast(8.dp.toPx())
-            val corner = CornerRadius(6.dp.toPx(), 6.dp.toPx())
-
-            dailyCounts.forEachIndexed { index, day ->
-                val x = index * slotWidth + (slotWidth - barWidth) / 2f
-                val isToday = index == dailyCounts.lastIndex
-                val isSelected = index == selectedIndex
-                drawRoundRect(
-                    color = trackColor,
-                    topLeft = Offset(x, 0f),
-                    size = Size(barWidth, size.height),
-                    cornerRadius = corner,
-                )
-                val fraction = day.count.toFloat() / maxCount.toFloat()
-                val barHeight = (size.height * fraction).coerceAtLeast(
-                    if (day.count > 0) 6.dp.toPx() else 0f,
-                )
-                if (barHeight > 0f) {
-                    drawRoundRect(
-                        color = when {
-                            isToday -> todayColor
-                            isSelected -> selectedBarColor
-                            else -> barColor
-                        },
-                        topLeft = Offset(x, size.height - barHeight),
-                        size = Size(barWidth, barHeight),
-                        cornerRadius = corner,
-                    )
-                }
-                if (isSelected) {
-                    drawRoundRect(
-                        color = if (isToday) todayColor else selectedBarColor,
-                        topLeft = Offset(x - 1.5.dp.toPx(), 0f),
-                        size = Size(barWidth + 3.dp.toPx(), size.height),
-                        cornerRadius = CornerRadius(7.dp.toPx(), 7.dp.toPx()),
-                        alpha = 0.25f,
-                    )
-                }
-            }
-
-            if (dailyAverage > 0.0) {
-                val avgFraction = (dailyAverage / maxCount.toDouble()).toFloat().coerceIn(0f, 1f)
-                val avgY = size.height - (size.height * avgFraction)
-                drawLine(
-                    color = avgLineColor,
-                    start = Offset(0f, avgY),
-                    end = Offset(size.width, avgY),
-                    strokeWidth = 1.dp.toPx(),
-                    pathEffect = PathEffect.dashPathEffect(
-                        intervals = floatArrayOf(6.dp.toPx(), 4.dp.toPx()),
-                        phase = 0f,
-                    ),
-                )
-            }
-        }
-
-        Row(modifier = Modifier.fillMaxWidth()) {
-            dailyCounts.forEachIndexed { index, day ->
-                val isToday = index == dailyCounts.lastIndex
-                val isSelected = index == selectedIndex
-                Text(
-                    text = if (isToday) "HN" else UiFormatters.formatShortDateLabel(day.dateIso),
-                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                    color = when {
-                        isToday -> todayColor
-                        isSelected -> MaterialTheme.colorScheme.onSurface
-                        else -> MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    fontWeight = if (isToday || isSelected) FontWeight.Bold else FontWeight.Normal,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    softWrap = false,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
-
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 2.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .width(12.dp)
-                        .height(1.5.dp)
-                        .background(avgLineColor, RoundedCornerShape(1.dp)),
-                )
-                Text(
-                    text = "TB ${UiFormatters.formatDailyAverage(dailyAverage)}/ngày",
-                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-
-            val selectedDay = selectedIndex?.let { dailyCounts.getOrNull(it) }
-            if (selectedDay != null) {
-                val dayText = if (selectedIndex == dailyCounts.lastIndex) {
-                    "Hôm nay (${UiFormatters.formatShortDateLabel(selectedDay.dateIso)})"
-                } else {
-                    UiFormatters.formatShortDateLabel(selectedDay.dateIso)
-                }
-                Text(
-                    text = "$dayText: ${selectedDay.count} lượt chặn",
-                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
     }
 }
 
@@ -643,7 +387,7 @@ private fun BreakdownCard(
 }
 
 @Composable
-private fun BlockEventRow(event: BlockEvent) {
+private fun BlockEventRow(event: BlockEvent, zoneId: ZoneId) {
     SectionCard(
         modifier = Modifier.fillMaxWidth(),
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
@@ -690,7 +434,7 @@ private fun BlockEventRow(event: BlockEvent) {
                 }
             }
             Text(
-                text = UiFormatters.formatEventTimestamp(event.timestampMillis),
+                text = UiFormatters.formatEventTimestamp(event.timestampMillis, zoneId),
                 style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,

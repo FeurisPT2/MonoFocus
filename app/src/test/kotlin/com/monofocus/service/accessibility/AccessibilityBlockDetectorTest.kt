@@ -16,6 +16,13 @@ class AccessibilityBlockDetectorTest {
     private val now = LocalDateTime.of(2026, 12, 20, 12, 0)
     private val defaultConfig = FocusConfig()
 
+    private fun detect(packageName: String, vararg nodes: UiNodeSnapshot) = detector.detect(
+        window = WindowSnapshot(packageName, null, 1080, 2400, nodes.toList()),
+        config = defaultConfig,
+        now = now,
+        lsposedActive = false,
+    )
+
     private fun node(
         id: String? = null,
         className: String? = "android.view.View",
@@ -116,6 +123,24 @@ class AccessibilityBlockDetectorTest {
     }
 
     @Test
+    fun ignoresYouTubePreviewActionsButRecognizesSelectedTabWithPosition() {
+        val pkg = "com.google.android.youtube"
+        assertNull(
+            detect(
+                pkg,
+                node(id = "reel_dyn_like"),
+                node(id = "reel_dyn_comment"),
+                node(id = "reel_watch_player", visible = false),
+                node(desc = "Shorts, tab 2 of 5"),
+            ),
+        )
+        assertEquals(
+            BlockTarget.YOUTUBE_SHORTS,
+            detect(pkg, node(desc = "Shorts, tab 2 of 5", selected = true))?.target,
+        )
+    }
+
+    @Test
     fun detectsFacebookReelsViaActivityAndLithoSignalsWithoutFalsePositiveOnFeed() {
         val newsFeedWindow = WindowSnapshot(
             packageName = "com.facebook.katana",
@@ -147,6 +172,23 @@ class AccessibilityBlockDetectorTest {
             ),
         )
         assertNotNull(detector.detect(lithoReelsWindow, defaultConfig, now, lsposedActive = false))
+    }
+
+    @Test
+    fun feedShelfAndCommentPromptAreNotEvidenceOfAnOpenReel() {
+        val pkg = "com.facebook.lite"
+        val list = node(className = "androidx.recyclerview.widget.RecyclerView", height = 2300)
+        assertNull(
+            detect(
+                pkg, list, node(text = "Reels"), node(desc = "Reels"), node(text = "Add a comment"),
+                node(desc = "Create reel"), node(id = "fb_shorts_shelf"),
+            ),
+        )
+        assertNull(detect(pkg, list, node(desc = "Original audio"), node(desc = "Remix")))
+        assertEquals(
+            BlockTarget.FACEBOOK_REELS,
+            detect(pkg, list, node(desc = "Thước phim, tab 2/6", selected = true))?.target,
+        )
     }
 
     @Test
@@ -188,5 +230,45 @@ class AccessibilityBlockDetectorTest {
             targetModes = defaultConfig.targetModes + (BlockTarget.YOUTUBE_SHORTS to BlockMode.DISABLED),
         )
         assertNull(detector.detect(strippedYtWindow, disabledYt, now, lsposedActive = false))
+    }
+
+    @Test
+    fun ignoresLinksInMessagesPageContentAndUnsubmittedAddressBarEdits() {
+        val pkg = "com.android.chrome"
+        val editable = node(className = "android.widget.EditText", text = "https://tiktok.com")
+        assertNull(detect(pkg, editable))
+        assertNull(detect(pkg, editable.copy(viewIdResourceName = "url_bar", isFocused = true)))
+        assertNull(detect(pkg, node(id = "url_bar", text = "youtube.com"), node(text = "/shorts/example")))
+        assertNull(
+            detect(
+                pkg,
+                node(id = "url_bar", text = "m.facebook.com"),
+                node(text = "Reels"), node(text = "Create reel"), node(text = "https://facebook.com/reel/1"),
+            ),
+        )
+        assertNull(
+            detect(
+                pkg,
+                node(id = "url_bar", text = "m.youtube.com/watch?v=abc"),
+                node(className = "android.webkit.WebView", desc = "Shorts - YouTube"),
+            ),
+        )
+    }
+
+    @Test
+    fun matchesBrowserToolbarUrlsAndWebViewTitlesWithMatchingOrigin() {
+        val pkg = "org.mozilla.firefox"
+        val addressBar = node(id = "mozac_browser_toolbar_url_view", desc = "m.facebook.com")
+        val title = node(className = "android.webkit.WebView", desc = "Thước phim | Facebook")
+        assertEquals(BlockTarget.FACEBOOK_REELS, detect(pkg, addressBar, title)?.target)
+        assertNull(detect(pkg, addressBar.copy(contentDescription = "m.youtube.com"), title))
+        assertEquals(
+            BlockTarget.YOUTUBE_SHORTS,
+            detect(pkg, node(id = "url_bar", text = "m.youtube.com"), node(id = "page_title", text = "Shorts - YouTube"))?.target,
+        )
+        assertEquals(
+            BlockTarget.TIKTOK,
+            detect(pkg, node(className = "android.widget.EditText", desc = "Thanh địa chỉ", text = "v.douyin.com/test"))?.target,
+        )
     }
 }

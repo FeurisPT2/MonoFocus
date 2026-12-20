@@ -4,8 +4,8 @@ CONFIG_DIR="/data/adb/monofocus"
 MARKER_FILE="$CONFIG_DIR/apk_installed_version"
 APK_PATH="$MODDIR/apk/MonoFocus.apk"
 PKG_NAME="com.monofocus.app"
-TARGET_VERSION="4"
-TMP_APK="/data/local/tmp/MonoFocus.apk"
+TARGET_VERSION="$(sed -n 's/^versionCode=//p' "$MODDIR/module.prop")"
+case "$TARGET_VERSION" in ""|*[!0-9]*) exit 1 ;; esac
 
 log_msg() {
   if command -v ui_print >/dev/null 2>&1; then
@@ -39,16 +39,19 @@ else
 fi
 
 if [ "$RC" -ne 0 ]; then
-  cp -f "$APK_PATH" "$TMP_APK" 2>/dev/null
-  chmod 0644 "$TMP_APK" 2>/dev/null
+  TMP_DIR="$(mktemp -d /data/local/tmp/MonoFocus.XXXXXX)" || exit 1
+  trap 'rm -rf "$TMP_DIR"' EXIT
+  chmod 0755 "$TMP_DIR" || exit 1
+  TMP_APK="$TMP_DIR/MonoFocus.apk"
+  cp "$APK_PATH" "$TMP_APK" || exit 1
+  chmod 0644 "$TMP_APK" || exit 1
   OUT="$(pm install -r "$TMP_APK" 2>&1)"
   RC=$?
-  rm -f "$TMP_APK" 2>/dev/null
 fi
 
 if [ "$RC" -eq 0 ]; then
   printf '%s\n' "$TARGET_VERSION" > "$MARKER_FILE"
-  log_msg "- MonoFocus APK (v0.1.3) installed successfully."
+  log_msg "- MonoFocus APK (build $TARGET_VERSION) installed successfully."
   exit 0
 fi
 

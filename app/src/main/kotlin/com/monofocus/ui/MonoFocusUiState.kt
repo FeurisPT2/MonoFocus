@@ -11,6 +11,7 @@ import com.monofocus.core.model.RootManagerType
 import com.monofocus.core.model.ScheduleRule
 import com.monofocus.core.model.StatsSummary
 import com.monofocus.core.model.Weekday
+import com.monofocus.core.model.TimedSession
 import com.monofocus.service.vpn.PrivateDnsDetector
 import com.monofocus.service.vpn.PrivateDnsStatus
 import java.time.Instant
@@ -22,11 +23,14 @@ import kotlin.math.round
 
 data class TargetLiveStatus(
     val isBlockedNow: Boolean = false,
+    val hasEngine: Boolean = false,
     val hasUnconfiguredSchedule: Boolean = false,
     val nextTransitionLabel: String? = null,
 )
 
 data class MonoFocusUiState(
+    val isLoaded: Boolean = false,
+    val rootFailures: List<String> = emptyList(),
     val config: FocusConfig = FocusConfig(),
     val stats: StatsSummary = StatsSummary(),
     val recentEvents: List<BlockEvent> = emptyList(),
@@ -39,7 +43,8 @@ data class MonoFocusUiState(
     val diagnosticDump: String? = null,
     val isRefreshingStatus: Boolean = false,
     val targetStatuses: Map<BlockTarget, TargetLiveStatus> = emptyMap(),
-    val activeScheduleCount: Int = 0,
+    val activeSession: TimedSession? = null,
+    val runningRuleIds: Set<Long> = emptySet(),
     val nextTransitionLabel: String? = null,
     val dailyAverage7d: Double = 0.0,
     val activeDays7d: Int = 0,
@@ -50,6 +55,24 @@ data class MonoFocusUiState(
 
     val shouldPromptOperationMode: Boolean
         get() = engineStatus.rootAvailable && !config.operationModeSelected
+
+    fun filteredRecentEvents(dateIso: String?, targetName: String?): List<BlockEvent> =
+        recentEvents.filter { event ->
+            (targetName == null || event.target.name == targetName) &&
+                (dateIso == null || Instant.ofEpochMilli(event.timestampMillis)
+                    .atZone(stats.zoneId).toLocalDate().toString() == dateIso)
+        }
+
+    fun hasEngineFor(target: BlockTarget): Boolean {
+        if (engineStatus.accessibilityEnabled) return true
+        val root = effectiveOperationMode == OperationMode.ROOT
+        if (root && engineStatus.lsposedActive) return true
+        return target == BlockTarget.TIKTOK && (
+            (engineStatus.vpnActive && !engineStatus.privateDnsEnabled) ||
+                (root && rootFailures.isEmpty() && (engineStatus.magiskModuleInstalled ||
+                    config.rootSuspendTikTok || config.rootUidFirewallTikTok))
+            )
+    }
 }
 
 object FrictionGuard {
@@ -146,14 +169,7 @@ object UiFormatters {
     fun formatDaysSummary(days: Set<Weekday>): String {
         if (days.isEmpty()) return "Chưa chọn ngày"
         if (days.size == Weekday.entries.size) return "Mỗi ngày"
-        val weekdaysOnly = setOf(
-            Weekday.MONDAY,
-            Weekday.TUESDAY,
-            Weekday.WEDNESDAY,
-            Weekday.THURSDAY,
-            Weekday.FRIDAY,
-        )
-        if (days == weekdaysOnly) return "T2 – T6"
+        if (days.size == 5 && days.all { it.isoDayOfWeek <= 5 }) return "T2 – T6"
         return days.sortedBy { it.isoDayOfWeek }.joinToString(", ") { weekdayShortLabel(it) }
     }
 

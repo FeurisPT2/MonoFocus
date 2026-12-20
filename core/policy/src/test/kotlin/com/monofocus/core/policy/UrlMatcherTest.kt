@@ -52,7 +52,23 @@ class UrlMatcherTest {
     fun fallbackContentTargetDetectsHostOnly() {
         assertEquals(BlockTarget.YOUTUBE_SHORTS, matcher.fallbackContentTargetForHost("m.youtube.com"))
         assertEquals(BlockTarget.FACEBOOK_REELS, matcher.fallbackContentTargetForHost("https://www.facebook.com"))
+        assertEquals(BlockTarget.FACEBOOK_REELS, matcher.fallbackContentTargetForHost("https://m.facebook.com/"))
+        assertNull(matcher.fallbackContentTargetForHost("https://youtube.com/watch?v=abc123"))
+        assertNull(matcher.fallbackContentTargetForHost("facebook.com/?sk=groups"))
+        assertNull(matcher.fallbackContentTargetForHost("m.youtube.com/#search"))
         assertNull(matcher.fallbackContentTargetForHost("https://fb.watch/abc"))
         assertNull(matcher.fallbackContentTargetForHost("not a url"))
+    }
+
+    @Test
+    fun normalizesBrowserPathsWithoutFollowingLinksEmbeddedInOtherSites() {
+        assertEquals(BlockTarget.YOUTUBE_SHORTS, matcher.matchUrl("//m.youtube.com/%73horts/abc"))
+        assertEquals(BlockTarget.YOUTUBE_SHORTS, matcher.matchUrl("youtube.com//shorts/abc"))
+        assertEquals(BlockTarget.YOUTUBE_SHORTS, matcher.matchUrl("youtube.com/%2e/shorts/abc"))
+        assertEquals(BlockTarget.YOUTUBE_SHORTS, matcher.matchUrl("youtube.com/shorts/abc?next=https://example.org"))
+        assertEquals(BlockTarget.FACEBOOK_REELS, matcher.matchUrl("touch.facebook.com/./reel/abc"))
+        assertNull(matcher.matchUrl("youtube.com/shorts/../watch?v=abc"))
+        assertNull(matcher.matchUrl("https://m.youtube.com.example.net/shorts/video"))
+        assertNull(matcher.matchUrl("https://example.org/?url=https://m.facebook.com/reel/1"))
     }
 }

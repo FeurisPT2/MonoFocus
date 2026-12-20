@@ -33,6 +33,7 @@ class LibsuRootShellHelper(
     private val appContext = context.applicationContext
 
     override suspend fun isRootAvailable(): Boolean = withContext(ioDispatcher) {
+        if (android.os.Process.myUid() >= 100_000) return@withContext false
         runCatching {
             val result = Shell.cmd("id").exec()
             result.isSuccess && result.out.any { "uid=0" in it }
@@ -57,31 +58,25 @@ class LibsuRootShellHelper(
     }
 
     override suspend fun setTikTokSuspended(suspend: Boolean): RootActionResult =
-        withContext(ioDispatcher) {
-            val installed = findInstalledTikTokPackages()
-            if (installed.isEmpty()) {
-                return@withContext RootActionResult(success = true, output = "No TikTok packages installed")
-            }
-            val commands = installed.map { pkg ->
-                RootCommandBuilder.buildSuspendCommand(pkg, suspend)
-            }
-            executeCommands(commands)
-        }
+        updateSuspension(suspend, emergency = false)
 
     override suspend fun emergencyUnsuspendAllTikTok(): RootActionResult =
+        updateSuspension(suspend = false, emergency = true)
+
+    private suspend fun updateSuspension(suspend: Boolean, emergency: Boolean) =
         withContext(ioDispatcher) {
             val commands = TargetPackages.TIKTOK_PACKAGES.map { pkg ->
-                "${RootCommandBuilder.buildSuspendCommand(pkg, false)} 2>/dev/null || true"
+                RootCommandBuilder.buildManagedSuspendCommand(pkg, ownerUid(pkg), suspend, emergency)
             }
-            executeCommands(commands)
+            executeCommands(commands, independent = true)
         }
 
     override suspend fun isAnyTikTokSuspended(): Boolean = withContext(ioDispatcher) {
-        val installed = findInstalledTikTokPackages()
+        val installed = TargetPackages.TIKTOK_PACKAGES.filter { ownerUid(it) != null }
         if (installed.isEmpty()) return@withContext false
         runCatching {
             installed.any { pkg ->
-                val out = Shell.cmd("dumpsys package $pkg | grep -m 1 'suspended='").exec().out
+                val out = Shell.cmd(RootCommandBuilder.ownerPackageState(pkg)).exec().out
                 out.any { "suspended=true" in it }
             }
         }.getOrDefault(false)
@@ -89,17 +84,8 @@ class LibsuRootShellHelper(
 
     override suspend fun setTikTokUidFirewall(block: Boolean): RootActionResult =
         withContext(ioDispatcher) {
-            if (!block) {
-                return@withContext executeCommands(RootCommandBuilder.buildFlushUidFirewallCommands())
-            }
-            val uids = findInstalledTikTokUids()
-            if (uids.isEmpty()) {
-                return@withContext RootActionResult(success = true, output = "No TikTok UIDs found")
-            }
-            val commands = uids.flatMap { uid ->
-                RootCommandBuilder.buildUidFirewallCommands(uid, block = true)
-            }
-            executeCommands(commands)
+            val uids = if (block) TargetPackages.TIKTOK_PACKAGES.mapNotNull(::ownerUid).toSet() else emptySet()
+            executeCommands(RootCommandBuilder.buildFirewallSyncCommands(uids), independent = true)
         }
 
     override suspend fun grantAccessibilityOneTap(serviceComponent: String): RootActionResult =
@@ -123,23 +109,16 @@ class LibsuRootShellHelper(
         )
     }
 
-    private fun findInstalledTikTokPackages(): List<String> =
-        TargetPackages.TIKTOK_PACKAGES.filter { pkg ->
-            runCatching {
-                appContext.packageManager.getPackageInfo(pkg, 0)
-            }.isSuccess
-        }
+    private fun ownerUid(pkg: String): Int? = try {
+        appContext.packageManager.getApplicationInfo(pkg, 0).uid.takeIf { it in 10_000..19_999 }
+    } catch (_: PackageManager.NameNotFoundException) {
+        null
+    }
 
-    private fun findInstalledTikTokUids(): List<Int> =
-        TargetPackages.TIKTOK_PACKAGES.mapNotNull { pkg ->
-            runCatching {
-                appContext.packageManager.getApplicationInfo(pkg, PackageManager.GET_META_DATA).uid
-            }.getOrNull()
-        }.distinct()
-
-    private fun executeCommands(commands: List<String>): RootActionResult =
+    private fun executeCommands(commands: List<String>, independent: Boolean = false): RootActionResult =
         runCatching {
-            val result = Shell.cmd(*commands.toTypedArray()).exec()
+            if (android.os.Process.myUid() >= 100_000) return RootActionResult(false, "Chỉ áp dụng cho user 0")
+            val result = Shell.cmd(RootCommandBuilder.buildBatch(commands, independent)).exec()
             val combinedOutput = (result.out + result.err).joinToString("\n")
             RootActionResult(success = result.isSuccess, output = combinedOutput)
         }.getOrElse { error ->

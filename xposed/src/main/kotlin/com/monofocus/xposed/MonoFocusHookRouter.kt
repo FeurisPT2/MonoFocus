@@ -10,7 +10,7 @@ object MonoFocusHookRouter {
         when (TargetPackages.targetForNativePackage(pkg)) {
             BlockTarget.TIKTOK -> TikTokHook.install(pkg)
             BlockTarget.YOUTUBE_SHORTS -> YouTubeShortsHook.install(pkg)
-            BlockTarget.FACEBOOK_REELS -> FacebookReelsHook.install(pkg)
+            BlockTarget.FACEBOOK_REELS -> FacebookReelsHook.install(pkg, lpparam.classLoader)
             null -> Unit
         }
     }

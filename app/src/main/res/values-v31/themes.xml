@@ -1,0 +1,6 @@
+<resources>
+    <style name="Theme.MonoFocus.Launch" parent="Theme.MonoFocus">
+        <item name="android:windowSplashScreenBackground">@color/brand_surface</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash</item>
+    </style>
+</resources>

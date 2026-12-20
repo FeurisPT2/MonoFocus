@@ -1,13 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">MonoFocus</string>
-    <string name="accessibility_service_description">MonoFocus uses AccessibilityService to detect and exit YouTube Shorts, Facebook Reels, TikTok, and matching browser URLs locally on your device. No personal content is sent off-device.</string>
-    <string name="vpn_notification_channel_name">DNS Filter Protection</string>
-    <string name="vpn_notification_title">MonoFocus DNS Filter active</string>
-    <string name="vpn_notification_text">Blocking TikTok domains locally (DNS only)</string>
-    <string name="toast_blocked_youtube_shorts">MonoFocus blocked YouTube Shorts</string>
-    <string name="toast_blocked_tiktok">MonoFocus blocked TikTok</string>
-    <string name="toast_blocked_facebook_reels">MonoFocus blocked Facebook Reels</string>
-    <string name="xposed_description">Blocks YouTube Shorts, Facebook Reels, and TikTok/Douyin inside target apps via LSPosed hooks with real-time schedule sync.</string>
+    <string name="about_title">Giới thiệu MonoFocus</string>
+    <string name="about_tagline">Tập trung vào một việc.</string>
+    <string name="about_summary">Chọn nội dung muốn chặn, đặt lịch hoặc bắt đầu một phiên tập trung ngay trên màn hình Bảo vệ.</string>
+    <string name="about_privacy">MonoFocus nhận diện nội dung và lưu lịch sử chặn trên thiết bị. Khi bật bộ lọc VPN, các truy vấn được phép sẽ chuyển tới máy chủ DNS của mạng đang dùng.</string>
+    <string name="about_version">Phiên bản %1$s · Bản dựng %2$d</string>
+    <string name="about_close">Đóng</string>
+    <string name="accessibility_service_description">MonoFocus dùng Trợ năng để nhận diện và thoát khỏi Shorts, Reels, TikTok và các trang web đã chọn. Việc nhận diện diễn ra trên thiết bị.</string>
+    <string name="vpn_notification_channel_name">Lọc DNS</string>
+    <string name="vpn_notification_title">Bộ lọc DNS MonoFocus đang chạy</string>
+    <string name="vpn_notification_text">Lọc truy vấn DNS TikTok và Douyin theo cấu hình</string>
+    <string name="toast_blocked_youtube_shorts">MonoFocus đã chặn YouTube Shorts</string>
+    <string name="toast_blocked_tiktok">MonoFocus đã chặn TikTok</string>
+    <string name="toast_blocked_facebook_reels">MonoFocus đã chặn Facebook Reels</string>
+    <string name="xposed_description">Chặn YouTube Shorts, Facebook Reels và TikTok/Douyin theo lịch của MonoFocus.</string>
     <string name="qs_tile_label">MonoFocus</string>
 </resources>

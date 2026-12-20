@@ -6,11 +6,15 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.monofocus.core.model.BlockMode
 import com.monofocus.core.model.BlockTarget
 import com.monofocus.core.model.OperationMode
+import com.monofocus.core.model.TimedSession
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -42,11 +46,50 @@ class FocusPreferencesDataSource(
                 .coerceIn(MIN_STATS_COOLDOWN_SEC, MAX_STATS_COOLDOWN_SEC),
             operationMode = decodeOperationMode(prefs[KEY_OPERATION_MODE]),
             operationModeSelected = prefs[KEY_OPERATION_MODE_SELECTED] ?: false,
+            session = prefs[KEY_SESSION_END]?.let { end ->
+                TimedSession(
+                    targets = BlockTarget.entries.filterTo(mutableSetOf()) {
+                        it.name in prefs[KEY_SESSION_TARGETS].orEmpty()
+                    },
+                    block = prefs[KEY_SESSION_BLOCK] ?: true,
+                    startedAtMillis = prefs[KEY_SESSION_START] ?: end,
+                    endsAtMillis = end,
+                )
+            },
         )
     }
 
     override suspend fun setMasterEnabled(enabled: Boolean) {
-        dataStore.edit { it[KEY_MASTER_ENABLED] = enabled }
+        dataStore.edit {
+            it[KEY_MASTER_ENABLED] = enabled
+            if (!enabled) it.clearSession()
+        }
+    }
+
+    private fun MutablePreferences.clearSession() {
+        remove(KEY_SESSION_START)
+        remove(KEY_SESSION_END)
+        remove(KEY_SESSION_TARGETS)
+        remove(KEY_SESSION_BLOCK)
+    }
+
+    override suspend fun setSession(session: TimedSession?) {
+        dataStore.edit { prefs ->
+            if (session == null) {
+                prefs.clearSession()
+            } else if (prefs[KEY_MASTER_ENABLED] != false) {
+                prefs[KEY_SESSION_START] = session.startedAtMillis
+                prefs[KEY_SESSION_END] = session.endsAtMillis
+                prefs[KEY_SESSION_TARGETS] = session.targets.map { it.name }.toSet()
+                prefs[KEY_SESSION_BLOCK] = session.block
+            }
+        }
+    }
+
+    override suspend fun applySchedule(targets: Set<BlockTarget>) {
+        dataStore.edit { prefs ->
+            targets.forEach { prefs[modeKeyFor(it)] = BlockMode.SCHEDULED.name }
+        }
     }
 
     override suspend fun setTargetMode(target: BlockTarget, mode: BlockMode) {
@@ -107,6 +150,10 @@ class FocusPreferencesDataSource(
 
     private companion object {
         val KEY_MASTER_ENABLED = booleanPreferencesKey("master_enabled")
+        val KEY_SESSION_START = longPreferencesKey("session_start")
+        val KEY_SESSION_END = longPreferencesKey("session_end")
+        val KEY_SESSION_TARGETS = stringSetPreferencesKey("session_targets")
+        val KEY_SESSION_BLOCK = booleanPreferencesKey("session_block")
         val KEY_MODE_YOUTUBE = stringPreferencesKey("mode_youtube_shorts")
         val KEY_MODE_TIKTOK = stringPreferencesKey("mode_tiktok")
         val KEY_MODE_FACEBOOK = stringPreferencesKey("mode_facebook_reels")
@@ -121,11 +168,11 @@ class FocusPreferencesDataSource(
         val KEY_OPERATION_MODE_SELECTED = booleanPreferencesKey("operation_mode_selected")
 
         const val DEFAULT_STRICT_COOLDOWN_SEC = 20
-        const val MIN_STRICT_COOLDOWN_SEC = 5
-        const val MAX_STRICT_COOLDOWN_SEC = 120
+        const val MIN_STRICT_COOLDOWN_SEC = 15
+        const val MAX_STRICT_COOLDOWN_SEC = 30
 
         const val DEFAULT_STATS_COOLDOWN_SEC = 15
-        const val MIN_STATS_COOLDOWN_SEC = 5
-        const val MAX_STATS_COOLDOWN_SEC = 60
+        const val MIN_STATS_COOLDOWN_SEC = 10
+        const val MAX_STATS_COOLDOWN_SEC = 30
     }
 }

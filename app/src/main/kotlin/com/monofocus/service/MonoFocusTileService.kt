@@ -7,6 +7,7 @@ import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import com.monofocus.MainActivity
 import com.monofocus.MonoFocusApplication
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -16,6 +17,7 @@ import kotlinx.coroutines.withContext
 
 class MonoFocusTileService : TileService() {
     private val tileScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val toggleInFlight = AtomicBoolean(false)
 
     override fun onStartListening() {
         super.onStartListening()
@@ -31,18 +33,26 @@ class MonoFocusTileService : TileService() {
     override fun onClick() {
         super.onClick()
         val app = applicationContext as? MonoFocusApplication ?: return
-        tileScope.launch {
-            val config = app.container.focusConfigRepository.getCurrentConfig()
-            if (config.masterEnabled && config.strictModeEnabled) {
-                withContext(Dispatchers.Main) {
-                    openMainAppForFriction()
+        if (!toggleInFlight.compareAndSet(false, true)) return
+        app.container.appScope.launch {
+            try {
+                val config = app.container.focusConfigRepository.getCurrentConfig()
+                val requiresConfirmation = app.container.blockPolicyEvaluator.weakensProtection(
+                    config, config.copy(masterEnabled = false), java.time.ZonedDateTime.now(),
+                )
+                if (requiresConfirmation) {
+                    withContext(Dispatchers.Main) {
+                        openMainAppForFriction()
+                    }
+                    return@launch
                 }
-                return@launch
-            }
-            val nextEnabled = !config.masterEnabled
-            app.container.focusConfigRepository.setMasterEnabled(nextEnabled)
-            withContext(Dispatchers.Main) {
-                applyTileState(active = nextEnabled, strictMode = config.strictModeEnabled)
+                val nextEnabled = !config.masterEnabled
+                app.container.focusConfigRepository.setMasterEnabled(nextEnabled)
+                withContext(Dispatchers.Main) {
+                    applyTileState(active = nextEnabled, strictMode = config.strictModeEnabled)
+                }
+            } finally {
+                toggleInFlight.set(false)
             }
         }
     }
@@ -78,9 +88,13 @@ class MonoFocusTileService : TileService() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
             startActivityAndCollapse(pendingIntent)
-        } else {
-            @Suppress("DEPRECATION")
-            startActivityAndCollapse(intent)
-        }
+        } else openLegacyTile(intent)
+    }
+
+    // Only Android 8–13 reach this overload. The PendingIntent overload requires API 34.
+    @android.annotation.SuppressLint("StartActivityAndCollapseDeprecated")
+    @Suppress("DEPRECATION")
+    private fun openLegacyTile(intent: Intent) {
+        startActivityAndCollapse(intent)
     }
 }

@@ -8,20 +8,17 @@ import de.robv.android.xposed.XposedHelpers
 
 object TikTokHook {
     fun install(packageName: String) {
-        XposedHelpers.findAndHookMethod(
-            Activity::class.java,
-            "onCreate",
-            Bundle::class.java,
-            object : XC_MethodHook() {
-                override fun afterHookedMethod(param: MethodHookParam) {
-                    runCatching {
-                        val activity = param.thisObject as? Activity ?: return
-                        if (!XposedConfigReader.isTargetBlockedNow(BlockTarget.TIKTOK)) return
-                        XposedStatsReporter.reportAsync(activity, BlockTarget.TIKTOK, packageName)
-                        activity.finishAffinity()
-                    }
+        val guard = object : XC_MethodHook() {
+            override fun afterHookedMethod(param: MethodHookParam) {
+                runCatching {
+                    val activity = param.thisObject as? Activity ?: return
+                    if (activity.isFinishing || !XposedConfigReader.isTargetBlockedNow(BlockTarget.TIKTOK)) return
+                    activity.finishAffinity()
+                    XposedStatsReporter.reportAsync(activity, BlockTarget.TIKTOK, packageName)
                 }
-            },
-        )
+            }
+        }
+        XposedHelpers.findAndHookMethod(Activity::class.java, "onCreate", Bundle::class.java, guard)
+        XposedHelpers.findAndHookMethod(Activity::class.java, "onResume", guard)
     }
 }

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32" role="img" aria-label="MonoFocus">
+<rect x="0" y="0" width="32" height="32" rx="0" fill="#0B1010"/>
+<g transform="translate(4 4)">
+<path d="M2.9 19.3 L5.8 4.7 L12 12.6 L18.2 4.7 L21.1 19.3" fill="none" stroke="#F5FAF7" stroke-width="4.3" stroke-linecap="round" stroke-linejoin="round"/>
+<path fill="#43E5A0" d="M9.55 19.1 A2.45 2.45 0 1 1 14.45 19.1 A2.45 2.45 0 1 1 9.55 19.1 Z"/>
+</g>
+</svg>

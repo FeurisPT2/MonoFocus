@@ -7,11 +7,19 @@ import com.monofocus.core.model.BlockEvent
 import com.monofocus.core.model.BlockMechanism
 import com.monofocus.core.model.BlockTarget
 import com.monofocus.core.model.StatsSummary
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.io.IOException
+import java.io.Writer
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.concurrent.TimeUnit
@@ -20,6 +28,8 @@ class StatsRepository(
     private val blockEventDao: BlockEventDao,
     private val defaultCooldownMillis: Long = DEFAULT_COOLDOWN_MILLIS,
     private val clockMillis: () -> Long = { System.currentTimeMillis() },
+    private val currentZone: () -> ZoneId = ZoneId::systemDefault,
+    private val cooldownProvider: (suspend () -> Long)? = null,
 ) {
     private val recordMutex = Mutex()
 
@@ -28,14 +38,20 @@ class StatsRepository(
         mechanism: BlockMechanism,
         packageName: String,
         timestampMillis: Long = clockMillis(),
-        cooldownMillis: Long = defaultCooldownMillis,
+        cooldownMillis: Long? = null,
     ): Boolean = recordMutex.withLock {
-        val lastTimestamp = blockEventDao.latestTimestampForTarget(target.name)
-        if (lastTimestamp != null &&
-            timestampMillis >= lastTimestamp &&
-            (timestampMillis - lastTimestamp) < cooldownMillis
-        ) {
-            return@withLock false
+        // Asynchronous hooks can report a block after the local service has recorded it.
+        val cooldown = try {
+            cooldownMillis ?: cooldownProvider?.invoke() ?: defaultCooldownMillis
+        } catch (_: IOException) {
+            // A transient DataStore read failure must not interrupt blocking.
+            defaultCooldownMillis
+        }
+        if (cooldown > 0) {
+            val radius = cooldown - 1L
+            val from = timestampMillis.coerceAtLeast(Long.MIN_VALUE + radius) - radius
+            val through = timestampMillis.coerceAtMost(Long.MAX_VALUE - radius) + radius
+            if (blockEventDao.hasEventInRange(target.name, from, through)) return@withLock false
         }
 
         blockEventDao.insert(
@@ -54,55 +70,54 @@ class StatsRepository(
             rows.mapNotNull { it.toDomain() }
         }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun observeSummary(): Flow<StatsSummary> = flow {
+        // Re-evaluate on collection, at midnight and on clock/time zone changes.
+        // distinctUntilChanged keeps Room subscribed without repeating the queries.
+        while (true) {
+            val now = clockMillis()
+            val zone = currentZone()
+            val date = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+            emit(date to zone)
+            val tomorrow = date.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+            delay((tomorrow - now).coerceIn(1L, 30_000L))
+        }
+    }.distinctUntilChanged().flatMapLatest { (date, zone) -> observeSummary(zone, date) }
+
     fun observeSummary(
         zoneId: ZoneId = ZoneId.systemDefault(),
         referenceDate: LocalDate = LocalDate.now(zoneId),
     ): Flow<StatsSummary> {
-        val startDate = referenceDate.minusDays(6L)
-        val sinceSevenDaysMillis = startDate.atStartOfDay(zoneId).toInstant().toEpochMilli()
-        val todayIso = referenceDate.toString()
-
+        fun midnight(daysAgo: Long) =
+            referenceDate.minusDays(daysAgo).atStartOfDay(zoneId).toInstant().toEpochMilli()
         return combine(
-            blockEventDao.observeEventsSince(sinceSevenDaysMillis),
+            blockEventDao.observeWeeklyCounts(
+                midnight(6), midnight(5), midnight(4), midnight(3),
+                midnight(2), midnight(1), midnight(0), midnight(-1),
+            ),
             blockEventDao.observeTotalCount(),
-            blockEventDao.observeTargetCountsSince(sinceSevenDaysMillis),
-            blockEventDao.observeMechanismCountsSince(sinceSevenDaysMillis),
-        ) { eventRows, totalCount, targetRows, mechanismRows ->
-            val domainEvents = eventRows.mapNotNull { it.toDomain() }
-            val dailyCounts = StatsAggregator.buildDailyCounts(
-                events = domainEvents,
-                endDate = referenceDate,
-                days = 7,
-                zoneId = zoneId,
-            )
-            val todayCount = dailyCounts.firstOrNull { it.dateIso == todayIso }?.count ?: 0
-            val last7DaysCount = dailyCounts.sumOf { it.count }
+        ) { rows, totalCount -> StatsAggregator.buildSummary(rows, referenceDate, totalCount, zoneId) }
+    }
 
-            val countsByTarget = buildMap {
-                for (row in targetRows) {
-                    runCatching { BlockTarget.valueOf(row.target) }.getOrNull()?.let { target ->
-                        put(target, row.count)
-                    }
-                }
+    /** The IO caller owns the writer. Only controlled values appear in the exported CSV. */
+    suspend fun exportCsv(writer: Writer): Int {
+        val lastId = blockEventDao.latestId() ?: 0L
+        writer.write("timestamp_utc,target,mechanism\r\n")
+        var afterId = 0L
+        var count = 0
+        while (afterId < lastId) {
+            val page = blockEventDao.exportPage(afterId, lastId, limit = 500)
+            if (page.isEmpty()) break
+            for (row in page) {
+                val target = BlockTarget.entries.firstOrNull { it.name == row.target } ?: continue
+                val mechanism = BlockMechanism.entries.firstOrNull { it.name == row.mechanism } ?: continue
+                val timestamp = Instant.ofEpochMilli(row.timestampMillis)
+                writer.write("$timestamp,${target.name},${mechanism.name}\r\n")
+                count++
             }
-            val countsByMechanism = buildMap {
-                for (row in mechanismRows) {
-                    runCatching { BlockMechanism.valueOf(row.mechanism) }.getOrNull()?.let { mech ->
-                        put(mech, row.count)
-                    }
-                }
-            }
-
-            StatsSummary(
-                todayCount = todayCount,
-                last7DaysCount = last7DaysCount,
-                totalCount = totalCount,
-                estimatedSavedMinutes = StatsAggregator.estimateSavedMinutes(last7DaysCount),
-                dailyCounts = dailyCounts,
-                countsByTarget = countsByTarget,
-                countsByMechanism = countsByMechanism,
-            )
+            afterId = page.last().id
         }
+        return count
     }
 
     suspend fun pruneOlderThanDays(days: Int = DEFAULT_RETENTION_DAYS): Int {
@@ -112,7 +127,7 @@ class StatsRepository(
     }
 
     suspend fun clearAll() {
-        blockEventDao.clearAll()
+        recordMutex.withLock { blockEventDao.clearAll() }
     }
 
     companion object {

@@ -11,12 +11,10 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -35,8 +33,8 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -53,8 +51,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -68,19 +64,18 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.monofocus.core.model.BlockMode
 import com.monofocus.core.model.BlockTarget
 import com.monofocus.core.model.ScheduleRule
 import com.monofocus.core.model.Weekday
-import com.monofocus.core.policy.ScheduleEvaluator
 import com.monofocus.ui.MonoFocusUiState
 import com.monofocus.ui.UiFormatters
 import com.monofocus.ui.components.SectionCard
 import com.monofocus.ui.components.StatusPill
+import com.monofocus.ui.components.ToggleSettingRow
 import com.monofocus.ui.components.WeekdayDotStrip
 import com.monofocus.ui.theme.MonoFocusRadii
 import com.monofocus.ui.theme.MonoFocusThemeDefaults
-import kotlinx.coroutines.delay
-import java.time.LocalDateTime
 
 private val WEEKDAYS_ONLY: Set<Weekday> = setOf(
     Weekday.MONDAY,
@@ -131,7 +126,7 @@ private val SCHEDULE_PRESETS = listOf(
 @Composable
 fun ScheduleScreen(
     uiState: MonoFocusUiState,
-    onUpsertRule: (ScheduleRule) -> Unit,
+    onUpsertRule: (ScheduleRule, Boolean) -> Unit,
     onToggleRule: (Long, Boolean) -> Unit,
     onDeleteRule: (Long) -> Unit,
     onRequestExactAlarmPermission: () -> Unit,
@@ -142,23 +137,14 @@ fun ScheduleScreen(
     val layoutDirection = LocalLayoutDirection.current
     val haptic = LocalHapticFeedback.current
 
-    var editingRule by remember { mutableStateOf<ScheduleRule?>(null) }
-    var showEditor by remember { mutableStateOf(false) }
-    var pendingDeleteRule by remember { mutableStateOf<ScheduleRule?>(null) }
-
-    val currentDateTime by produceState(initialValue = LocalDateTime.now()) {
-        while (true) {
-            delay(30_000L)
-            value = LocalDateTime.now()
-        }
-    }
-    val currentDay = Weekday.fromJavaDayOfWeek(currentDateTime.dayOfWeek)
-    val currentMinuteOfDay = currentDateTime.hour * 60 + currentDateTime.minute
+    var editingId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var presetIndex by rememberSaveable { mutableIntStateOf(-1) }
+    var pendingDeleteId by rememberSaveable { mutableStateOf<Long?>(null) }
     val enabledRuleCount = uiState.config.schedules.count { it.enabled }
-    val runningRuleCount = uiState.config.schedules.count { rule ->
-        ScheduleEvaluator.isRuleActiveAt(rule, currentDay, currentMinuteOfDay)
-    }
+    val runningRuleCount = uiState.runningRuleIds.size
     val anyRuleActiveNow = runningRuleCount > 0
+    val missing = uiState.targetStatuses.filterValues { it.hasUnconfiguredSchedule }.keys
+    val configured = uiState.config.targetModes.filterValues { it == BlockMode.SCHEDULED }.keys
 
     Box(modifier = modifier.fillMaxSize()) {
         LazyColumn(
@@ -171,72 +157,44 @@ fun ScheduleScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item(key = "schedule_status_banner", contentType = "status_banner") {
-                SectionCard(
-                    containerColor = if (anyRuleActiveNow) {
-                        statusColors.emeraldContainer
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerLow
-                    },
-                    borderColor = if (anyRuleActiveNow) {
-                        statusColors.emeraldBorder
-                    } else {
-                        MaterialTheme.colorScheme.outlineVariant
-                    },
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(3.dp),
-                        ) {
-                            Text(
-                                text = when {
-                                    anyRuleActiveNow -> "$runningRuleCount quy tắc đang chạy"
-                                    enabledRuleCount > 0 -> "$enabledRuleCount quy tắc đang bật"
-                                    else -> "Chưa có quy tắc nào đang bật"
-                                },
-                                style = MaterialTheme.typography.titleMedium.copy(
-                                    fontFeatureSettings = "tnum",
-                                ),
-                                color = if (anyRuleActiveNow) {
-                                    statusColors.emerald
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface
-                                },
-                            )
-                            val nextLabel = uiState.nextTransitionLabel
-                            Text(
-                                text = when {
-                                    !nextLabel.isNullOrBlank() -> "Chuyển tiếp theo: $nextLabel"
-                                    enabledRuleCount == 0 -> "Bật hoặc thêm lịch để chặn tự động theo khung giờ."
-                                    else -> "Lịch sẽ tự kích hoạt theo đúng ngày đã chọn."
-                                },
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    fontFeatureSettings = "tnum",
-                                ),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        StatusPill(
-                            text = when {
-                                anyRuleActiveNow -> "Đang chặn"
-                                enabledRuleCount > 0 -> "Chờ giờ"
-                                else -> "Trống"
+            if (uiState.config.schedules.isNotEmpty()) {
+                item(key = "schedule_status_banner") {
+                    Column(Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            when {
+                                !uiState.config.masterEnabled -> "Bảo vệ đang tắt"
+                                anyRuleActiveNow -> "$runningRuleCount lịch đang chạy"
+                                enabledRuleCount > 0 -> "$enabledRuleCount lịch đang bật"
+                                else -> "Tất cả lịch đang tắt"
                             },
-                            color = if (anyRuleActiveNow) statusColors.emerald else MaterialTheme.colorScheme.onSurfaceVariant,
-                            containerColor = if (anyRuleActiveNow) {
-                                statusColors.emerald.copy(alpha = 0.14f)
-                            } else {
-                                MaterialTheme.colorScheme.surfaceContainerHigh
+                            style = MaterialTheme.typography.titleLarge,
+                            color = if (anyRuleActiveNow && uiState.config.masterEnabled) statusColors.emerald
+                                else MaterialTheme.colorScheme.onSurface,
+                        )
+                        val next = uiState.nextTransitionLabel
+                        Text(
+                            when {
+                                !uiState.config.masterEnabled -> "Bật lại ở mục Bảo vệ để áp dụng lịch."
+                                configured.isEmpty() -> "Chọn chế độ Lịch cho nền tảng bạn muốn chặn."
+                                enabledRuleCount == 0 -> "Bật một lịch bên dưới để chặn tự động."
+                                !next.isNullOrBlank() -> "Thay đổi tiếp theo · $next"
+                                else -> "Lịch tự áp dụng vào những ngày đã chọn."
                             },
-                            showDot = anyRuleActiveNow,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+
+            if (missing.isNotEmpty()) {
+                item(key = "missing_rules") {
+                    SectionCard(containerColor = statusColors.amberContainer, borderColor = statusColors.amberBorder) {
+                        Text(
+                            "Chưa có lịch đang bật cho ${missing.joinToString { UiFormatters.targetLabel(it) }}. " +
+                                "Ngoài phiên tập trung, các nền tảng này được phép sử dụng.",
+                            color = statusColors.amber, style = MaterialTheme.typography.bodyMedium,
                         )
                     }
                 }
@@ -260,7 +218,7 @@ fun ScheduleScreen(
                                     modifier = Modifier.size(20.dp),
                                 )
                                 Text(
-                                    text = "Chưa có quyền Exact Alarm",
+                                    text = "Chưa có quyền báo thức chính xác",
                                     style = MaterialTheme.typography.titleMedium,
                                     color = statusColors.amber,
                                 )
@@ -270,7 +228,7 @@ fun ScheduleScreen(
                                 style = MaterialTheme.typography.bodySmall,
                             )
                             OutlinedButton(onClick = onRequestExactAlarmPermission) {
-                                Text("Cấp quyền Exact Alarm")
+                                Text("Cho phép báo thức chính xác")
                             }
                         }
                     }
@@ -279,42 +237,35 @@ fun ScheduleScreen(
 
             if (uiState.config.schedules.isEmpty()) {
                 item(key = "empty_state", contentType = "empty") {
-                    SectionCard(contentPadding = PaddingValues(20.dp)) {
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text(
-                                text = "Chưa có lịch trình nào",
-                                style = MaterialTheme.typography.titleMedium,
-                            )
-                            Text(
-                                text = "Thêm khung giờ chặn tự động (hỗ trợ vắt qua nửa đêm) hoặc chọn mẫu nhanh bên dưới.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                    Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Lên lịch đầu tiên", style = MaterialTheme.typography.titleLarge)
+                        Text(
+                            "Chọn một mẫu để chỉnh giờ và nền tảng, hoặc nhấn Thêm lịch để tự đặt.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        SCHEDULE_PRESETS.forEachIndexed { index, preset ->
+                            Card(
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    presetIndex = index
+                                    editingId = 0L
+                                },
+                                shape = MaterialTheme.shapes.medium,
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             ) {
-                                SCHEDULE_PRESETS.forEach { preset ->
-                                    OutlinedButton(
-                                        onClick = {
-                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            onUpsertRule(
-                                                ScheduleRule(
-                                                    name = preset.ruleName,
-                                                    startMinuteOfDay = preset.startMinute,
-                                                    endMinuteOfDay = preset.endMinute,
-                                                    days = preset.days,
-                                                    targets = BlockTarget.entries.toSet(),
-                                                ),
-                                            )
-                                        },
-                                    ) {
-                                        Text(
-                                            text = preset.shortLabel,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
+                                Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(preset.ruleName, style = MaterialTheme.typography.titleMedium)
+                                        Text(if (preset.days == WEEKDAYS_ONLY) "Thứ hai đến thứ sáu" else "Mỗi ngày",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
+                                    Text(
+                                        "${UiFormatters.formatMinuteOfDay(preset.startMinute)} – ${UiFormatters.formatMinuteOfDay(preset.endMinute)}",
+                                        style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,
+                                    )
                                 }
                             }
                         }
@@ -326,30 +277,33 @@ fun ScheduleScreen(
                     key = { it.id },
                     contentType = { "schedule_rule" },
                 ) { rule ->
-                    val isActiveNow = ScheduleEvaluator.isRuleActiveAt(rule, currentDay, currentMinuteOfDay)
+                    val isActiveNow = rule.id in uiState.runningRuleIds
                     ScheduleRuleCard(
                         rule = rule,
                         isActiveNow = isActiveNow,
+                        unused = rule.targets - configured,
                         onToggle = { enabled ->
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             onToggleRule(rule.id, enabled)
                         },
                         onEdit = {
-                            editingRule = rule
-                            showEditor = true
+                            presetIndex = -1
+                            editingId = rule.id
                         },
                         onRequestDelete = {
-                            pendingDeleteRule = rule
+                            pendingDeleteId = rule.id
                         },
                     )
                 }
             }
         }
 
-        FloatingActionButton(
+        ExtendedFloatingActionButton(
+            icon = { Icon(Icons.Default.Add, contentDescription = null) },
+            text = { Text("Thêm lịch") },
             onClick = {
-                editingRule = null
-                showEditor = true
+                presetIndex = -1
+                editingId = 0L
             },
             containerColor = MaterialTheme.colorScheme.primary,
             contentColor = MaterialTheme.colorScheme.onPrimary,
@@ -359,25 +313,27 @@ fun ScheduleScreen(
                     end = contentPadding.calculateEndPadding(layoutDirection) + 16.dp,
                     bottom = contentPadding.calculateBottomPadding() + 16.dp,
                 ),
-        ) {
-            Icon(imageVector = Icons.Default.Add, contentDescription = "Thêm lịch trình")
-        }
-    }
-
-    if (showEditor) {
-        ScheduleEditorDialog(
-            initial = editingRule,
-            onSave = { rule ->
-                onUpsertRule(rule)
-                showEditor = false
-            },
-            onDismiss = { showEditor = false },
         )
     }
 
-    pendingDeleteRule?.let { targetRule ->
+    editingId?.let { id ->
+        val initial = if (id == 0L) SCHEDULE_PRESETS.getOrNull(presetIndex)?.let {
+            ScheduleRule(0, it.ruleName, it.startMinute, it.endMinute, it.days, BlockTarget.entries.toSet())
+        } else uiState.config.schedules.firstOrNull { it.id == id } ?: return@let
+        ScheduleEditorDialog(
+            initial = initial,
+            configured = configured,
+            onSave = { rule, apply ->
+                onUpsertRule(rule, apply)
+                editingId = null
+            },
+            onDismiss = { editingId = null },
+        )
+    }
+
+    uiState.config.schedules.firstOrNull { it.id == pendingDeleteId }?.let { targetRule ->
         AlertDialog(
-            onDismissRequest = { pendingDeleteRule = null },
+            onDismissRequest = { pendingDeleteId = null },
             title = { Text("Xóa lịch trình?") },
             text = {
                 Text(
@@ -388,7 +344,7 @@ fun ScheduleScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        pendingDeleteRule = null
+                        pendingDeleteId = null
                         onDeleteRule(targetRule.id)
                     },
                     colors = ButtonDefaults.buttonColors(
@@ -399,7 +355,7 @@ fun ScheduleScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { pendingDeleteRule = null }) {
+                TextButton(onClick = { pendingDeleteId = null }) {
                     Text("Hủy")
                 }
             },
@@ -411,6 +367,7 @@ fun ScheduleScreen(
 private fun ScheduleRuleCard(
     rule: ScheduleRule,
     isActiveNow: Boolean,
+    unused: Set<BlockTarget>,
     onToggle: (Boolean) -> Unit,
     onEdit: () -> Unit,
     onRequestDelete: () -> Unit,
@@ -442,52 +399,21 @@ private fun ScheduleRuleCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Text(
-                            text = rule.name,
-                            style = MaterialTheme.typography.titleMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                        if (isActiveNow) {
-                            StatusPill(
-                                text = "Đang chạy",
-                                color = statusColors.emerald,
-                                containerColor = statusColors.emeraldContainer,
-                            )
-                        }
-                        if (rule.isOvernight) {
-                            StatusPill(
-                                text = "Qua đêm",
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                showDot = false,
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(
-                            text = "${UiFormatters.formatMinuteOfDay(rule.startMinuteOfDay)} – ${UiFormatters.formatMinuteOfDay(rule.endMinuteOfDay)}",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
-                        StatusPill(
-                            text = durationText,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            showDot = false,
-                        )
-                    }
+                    Text(rule.name, style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "${UiFormatters.formatMinuteOfDay(rule.startMinuteOfDay)} – ${UiFormatters.formatMinuteOfDay(rule.endMinuteOfDay)}",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = if (isActiveNow) statusColors.emerald else MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        listOfNotNull(
+                            if (isActiveNow) "Đang chạy" else null,
+                            durationText,
+                            if (rule.isOvernight) "Qua đêm" else null,
+                        ).joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
                 Switch(
                     checked = rule.enabled,
@@ -530,6 +456,13 @@ private fun ScheduleRuleCard(
                     )
                 }
             }
+            if (rule.enabled && unused.isNotEmpty()) {
+                Text(
+                    "Chưa dùng Lịch · ${unused.joinToString { UiFormatters.targetLabel(it) }}. Chạm để chỉnh.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = statusColors.amber,
+                )
+            }
         }
     }
 }
@@ -538,10 +471,12 @@ private fun ScheduleRuleCard(
 @Composable
 private fun ScheduleEditorDialog(
     initial: ScheduleRule?,
-    onSave: (ScheduleRule) -> Unit,
+    configured: Set<BlockTarget>,
+    onSave: (ScheduleRule, Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val draftKey = initial?.id ?: -1L
+    var apply by rememberSaveable(draftKey) { mutableStateOf(false) }
     var name by rememberSaveable(draftKey) { mutableStateOf(initial?.name ?: "Giờ tập trung") }
     var startMinute by rememberSaveable(draftKey) { mutableIntStateOf(initial?.startMinuteOfDay ?: 8 * 60) }
     var endMinute by rememberSaveable(draftKey) { mutableIntStateOf(initial?.endMinuteOfDay ?: 17 * 60 + 30) }
@@ -575,7 +510,7 @@ private fun ScheduleEditorDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (initial == null) "Tạo lịch trình" else "Sửa lịch trình") },
+        title = { Text(if (draftKey <= 0L) "Tạo lịch trình" else "Sửa lịch trình") },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -583,7 +518,7 @@ private fun ScheduleEditorDialog(
             ) {
                 OutlinedTextField(
                     value = name,
-                    onValueChange = { name = it },
+                    onValueChange = { name = it.take(80) },
                     label = { Text("Tên quy tắc") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
@@ -605,7 +540,7 @@ private fun ScheduleEditorDialog(
                                     endMinute == preset.endMinute &&
                                     selectedDays == preset.days,
                                 onClick = {
-                                    if (initial == null) {
+                                    if (draftKey <= 0L) {
                                         name = preset.ruleName
                                     }
                                     startMinute = preset.startMinute
@@ -739,6 +674,18 @@ private fun ScheduleEditorDialog(
                     }
                 }
 
+                val unused = selectedTargets - configured
+                if (candidate.enabled && unused.isNotEmpty()) {
+                    ToggleSettingRow(
+                        title = "Chuyển sang chế độ Lịch khi lưu",
+                        subtitle = "${unused.joinToString { UiFormatters.targetLabel(it) }} sẽ chỉ bị chặn trong các khung giờ đã chọn. Nếu bỏ chọn, chế độ cũ vẫn giữ nguyên.",
+                        checked = apply,
+                        onCheckedChange = { apply = it },
+                    )
+                } else if (!candidate.enabled) {
+                    Text("Lịch này đang tắt. Bật công tắc sau khi lưu để áp dụng.")
+                }
+
                 if (validationHint != null) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -761,7 +708,7 @@ private fun ScheduleEditorDialog(
         },
         confirmButton = {
             Button(
-                onClick = { onSave(candidate) },
+                onClick = { onSave(candidate, apply && candidate.enabled && !configured.containsAll(selectedTargets)) },
                 enabled = candidate.isValid(),
             ) {
                 Text("Lưu")

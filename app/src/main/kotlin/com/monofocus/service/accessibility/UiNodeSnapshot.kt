@@ -11,6 +11,7 @@ data class UiNodeSnapshot(
     val depth: Int,
     val boundsWidth: Int,
     val boundsHeight: Int,
+    val isFocused: Boolean = false,
 ) {
     val idName: String?
         get() = viewIdResourceName

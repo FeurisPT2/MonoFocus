@@ -31,6 +31,9 @@ jobs:
       - name: Make Gradle wrapper and Magisk scripts executable
         run: chmod +x gradlew magisk-module/src/main/module/*.sh magisk-module/src/main/module/META-INF/com/google/android/update-binary
 
+      - name: Verify host markers and module shell syntax
+        run: sh magisk-module/src/test/hosts_test.sh
+
       - name: Run unit tests
         run: >-
           ./gradlew
@@ -39,6 +42,7 @@ jobs:
           :core:data:testDebugUnitTest
           :xposed:testDebugUnitTest
           :app:testDebugUnitTest
+          :app:lintDebug
           --console=plain
 
       - name: Decode release keystore (optional)
@@ -67,6 +71,9 @@ jobs:
       - name: Clean up decoded keystore
         if: always()
         run: rm -f "$RUNNER_TEMP/monofocus-release.jks"
+
+      - name: Verify bundled APK and module metadata
+        run: python3 magisk-module/src/test/verify_package.py
 
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4

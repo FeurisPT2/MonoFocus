@@ -1,5 +1,6 @@
 package com.monofocus.core.data
 
+import com.monofocus.core.data.db.DailyStatsRow
 import com.monofocus.core.data.repository.StatsAggregator
 import com.monofocus.core.model.BlockEvent
 import com.monofocus.core.model.BlockMechanism
@@ -48,6 +49,35 @@ class StatsAggregatorTest {
             ),
             result,
         )
+    }
+
+    @Test
+    fun dailyAndWeeklyBreakdownsAgreeAcrossTargetsAndMechanisms() {
+        val summary = StatsAggregator.buildSummary(
+            rows = listOf(
+                DailyStatsRow(0, "TIKTOK", "DNS_VPN", 2),
+                DailyStatsRow(6, "TIKTOK", "DNS_VPN", 4),
+                DailyStatsRow(6, "TIKTOK", "LSPOSED_HOOK", 3),
+                DailyStatsRow(6, "YOUTUBE_SHORTS", "LSPOSED_HOOK", 5),
+                DailyStatsRow(6, "TIKTOK", "unknown", 6),
+                DailyStatsRow(6, "unknown", "DNS_VPN", 7),
+            ),
+            endDate = LocalDate.of(2026, 12, 20),
+            totalCount = 50,
+            zoneId = ZoneOffset.UTC,
+        )
+        assertEquals(12, summary.todayCount)
+        assertEquals(14, summary.last7DaysCount)
+        assertEquals(9, summary.countsByTarget[BlockTarget.TIKTOK])
+        assertEquals(6, summary.countsByMechanism[BlockMechanism.DNS_VPN])
+        assertEquals(8, summary.countsByMechanism[BlockMechanism.LSPOSED_HOOK])
+        val today = summary.dailyCounts.last()
+        assertEquals(7, today.countsByTarget[BlockTarget.TIKTOK])
+        assertEquals(4, today.countsByMechanism[BlockMechanism.DNS_VPN])
+        for (day in summary.dailyCounts) {
+            assertEquals(day.count, day.countsByMechanism.values.sum())
+            assertEquals(day.count, day.countsByTarget.values.sum())
+        }
     }
 
     @Test

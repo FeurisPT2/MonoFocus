@@ -1,8 +1,12 @@
 package com.monofocus.core.model
 
+import java.time.ZoneId
+
 data class DailyBlockCount(
     val dateIso: String,
     val count: Int,
+    val countsByTarget: Map<BlockTarget, Int> = emptyMap(),
+    val countsByMechanism: Map<BlockMechanism, Int> = emptyMap(),
 )
 
 data class StatsSummary(
@@ -13,4 +17,5 @@ data class StatsSummary(
     val dailyCounts: List<DailyBlockCount> = emptyList(),
     val countsByTarget: Map<BlockTarget, Int> = emptyMap(),
     val countsByMechanism: Map<BlockMechanism, Int> = emptyMap(),
+    val zoneId: ZoneId = ZoneId.systemDefault(),
 )

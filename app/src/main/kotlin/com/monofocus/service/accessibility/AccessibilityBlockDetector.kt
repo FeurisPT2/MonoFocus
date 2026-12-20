@@ -75,7 +75,7 @@ class AccessibilityBlockDetector(
                 )
             }
 
-            if (node.isSelected && isExactLabel(node, "shorts")) {
+            if (node.isSelected && node.hasTabLabel("shorts")) {
                 return DetectionResult(
                     target = BlockTarget.YOUTUBE_SHORTS,
                     mechanism = BlockMechanism.ACCESSIBILITY_APP,
@@ -98,14 +98,18 @@ class AccessibilityBlockDetector(
             )
         }
 
-        var hasFullscreenVerticalPager = false
-        val matchedSignals = HashSet<String>()
+        var hasPager = false
+        var hasRecycler = false
+        var hasReelsLabel = false
+        var hasActiveTab = false
+        var hasCreationControl = false
+        var hasPlayerControl = false
 
         for (node in window.nodes) {
             if (!node.isVisibleToUser) continue
 
             val id = node.idName
-            if (id != null && FACEBOOK_LEGACY_REELS_IDS.any { it in id }) {
+            if (id != null && (id == "fb_shorts" || FACEBOOK_LEGACY_REELS_IDS.any { id.startsWith(it) })) {
                 return DetectionResult(
                     target = BlockTarget.FACEBOOK_REELS,
                     mechanism = BlockMechanism.ACCESSIBILITY_APP,
@@ -115,57 +119,34 @@ class AccessibilityBlockDetector(
             }
 
             val cls = node.className?.lowercase().orEmpty()
-            if (PAGER_CLASS_HINTS.any { it in cls }) {
-                val heightOk = window.screenHeight <= 0 ||
-                    node.boundsHeight >= (window.screenHeight * 0.65f)
-                if (heightOk) {
-                    hasFullscreenVerticalPager = true
-                }
+            if (window.screenHeight > 0 && node.boundsHeight >= window.screenHeight * 0.65f) {
+                if ("viewpager" in cls) hasPager = true
+                if ("recyclerview" in cls) hasRecycler = true
             }
 
-            val textLower = node.text?.trim()?.lowercase().orEmpty()
-            val descLower = node.contentDescription?.trim()?.lowercase().orEmpty()
-            collectFacebookReelsSignals(textLower, descLower, node.isSelected, matchedSignals)
+            if (node.hasTabLabel("reels") || node.hasTabLabel("thước phim")) {
+                hasReelsLabel = true
+                if (node.isSelected) hasActiveTab = true
+            }
+            if (node.hasLabel(CREATION_LABELS)) hasCreationControl = true
+            if (node.hasLabel(PLAYER_LABELS)) hasPlayerControl = true
         }
 
-        if (hasFullscreenVerticalPager && matchedSignals.size >= 2) {
+        // A feed RecyclerView can show a Reels shelf, duplicate labels and a Create button.
+        // Demand an active tab or player control there. A normal comment prompt is never enough.
+        val hasViewer = (hasPager && hasCreationControl) ||
+            ((hasPager || hasRecycler) && (hasPlayerControl || hasActiveTab)) ||
+            (hasActiveTab && hasPlayerControl)
+        if (hasReelsLabel && hasViewer) {
             return DetectionResult(
                 target = BlockTarget.FACEBOOK_REELS,
                 mechanism = BlockMechanism.ACCESSIBILITY_APP,
                 action = BlockAction.NAVIGATE_BACK,
-                reason = "fb_litho_signals:${matchedSignals.sorted().joinToString(",")}",
+                reason = "fb_litho_reels",
             )
         }
 
         return null
-    }
-
-    private fun collectFacebookReelsSignals(
-        textLower: String,
-        descLower: String,
-        isSelected: Boolean,
-        out: MutableSet<String>,
-    ) {
-        val isReelsLabel = textLower == "reels" || descLower == "reels" ||
-            textLower == "thước phim" || descLower == "thước phim"
-        if (isReelsLabel && (isSelected || out.contains("reels_label_seen"))) {
-            out.add("reels_tab_active")
-        } else if (isReelsLabel) {
-            out.add("reels_label_seen")
-        }
-
-        if (containsAny(textLower, descLower, "create reel", "tạo thước phim")) {
-            out.add("create_reel")
-        }
-        if (containsAny(textLower, descLower, "original audio", "âm thanh gốc")) {
-            out.add("original_audio")
-        }
-        if (containsAny(textLower, descLower, "remix", "phối lại")) {
-            out.add("remix")
-        }
-        if (containsAny(textLower, descLower, "add a comment", "thêm bình luận")) {
-            out.add("comment_prompt")
-        }
     }
 
     private fun detectBrowserUrl(
@@ -193,12 +174,7 @@ class AccessibilityBlockDetector(
             val hostTarget = urlMatcher.fallbackContentTargetForHost(url) ?: continue
             if (!policyEvaluator.isTargetBlocked(hostTarget, config, now)) continue
 
-            val fallbackMatched = when (hostTarget) {
-                BlockTarget.YOUTUBE_SHORTS -> hasYouTubeShortsWebFallback(window)
-                BlockTarget.FACEBOOK_REELS -> hasFacebookReelsWebFallback(window)
-                BlockTarget.TIKTOK -> true
-            }
-            if (fallbackMatched) {
+            if (hasViewerPage(window, hostTarget)) {
                 return DetectionResult(
                     target = hostTarget,
                     mechanism = BlockMechanism.ACCESSIBILITY_BROWSER,
@@ -214,71 +190,45 @@ class AccessibilityBlockDetector(
     private fun extractBrowserUrlCandidates(window: WindowSnapshot): List<String> {
         val urls = LinkedHashSet<String>()
         for (node in window.nodes) {
-            if (!node.isVisibleToUser) continue
-            val id = node.idName
-            val rawText = node.text?.trim().orEmpty()
-            if (rawText.isEmpty()) continue
-
-            val isKnownUrlBar = id != null && id in BROWSER_URL_BAR_IDS
-            val isEditableHost = node.className?.endsWith("EditText") == true &&
-                !rawText.any { it.isWhitespace() } &&
-                "." in rawText
-            if (isKnownUrlBar || isEditableHost) {
-                urls.add(rawText)
-            }
+            if (!node.isVisibleToUser || node.isFocused) continue
+            // Arbitrary EditTexts include comments, messages and page search boxes.
+            val knownBar = node.idName in BROWSER_URL_BAR_IDS
+            val labelledBar = node.className?.endsWith("EditText") == true &&
+                node.contentDescription?.trim()?.lowercase() in BROWSER_URL_BAR_LABELS
+            if (!knownBar && !labelledBar) continue
+            val rawUrl = node.text?.takeIf { it.isNotBlank() } ?: node.contentDescription ?: continue
+            urls.add(rawUrl.trim())
         }
         return urls.toList()
     }
 
-    private fun hasYouTubeShortsWebFallback(window: WindowSnapshot): Boolean {
+    private fun hasViewerPage(window: WindowSnapshot, target: BlockTarget): Boolean {
+        val titles = when (target) {
+            BlockTarget.YOUTUBE_SHORTS -> YOUTUBE_VIEWER_TITLES
+            BlockTarget.FACEBOOK_REELS -> FACEBOOK_VIEWER_TITLES
+            BlockTarget.TIKTOK -> return false // matched directly by domain
+        }
         for (node in window.nodes) {
             if (!node.isVisibleToUser) continue
-            val textLower = node.text?.lowercase().orEmpty()
-            val descLower = node.contentDescription?.lowercase().orEmpty()
-            if ("/shorts/" in textLower || "/shorts/" in descLower) return true
-            if (node.isSelected && isExactLabel(node, "shorts")) return true
+            if (node.isSelected && node.hasLabel(titles)) return true
+            // A link inside the feed or comments must not be mistaken for the page itself.
+            if (node.className?.endsWith("WebView") == true || node.idName in PAGE_TITLE_IDS) {
+                if (node.hasLabel(titles)) return true
+                if (node.text?.let { urlMatcher.matchUrl(it) } == target ||
+                    node.contentDescription?.let { urlMatcher.matchUrl(it) } == target
+                ) return true
+            }
         }
         return false
     }
 
-    private fun hasFacebookReelsWebFallback(window: WindowSnapshot): Boolean {
-        var hasReelsLabel = false
-        var hasSecondaryReelCue = false
-        for (node in window.nodes) {
-            if (!node.isVisibleToUser) continue
-            val textLower = node.text?.trim()?.lowercase().orEmpty()
-            val descLower = node.contentDescription?.trim()?.lowercase().orEmpty()
-            if (containsAny(textLower, descLower, "/reel/", "/reels/", "/share/r/")) {
-                return true
-            }
-            if (textLower == "reels" || descLower == "reels" ||
-                textLower == "thước phim" || descLower == "thước phim"
-            ) {
-                hasReelsLabel = true
-            }
-            if (containsAny(
-                    textLower,
-                    descLower,
-                    "create reel",
-                    "tạo thước phim",
-                    "original audio",
-                    "âm thanh gốc",
-                )
-            ) {
-                hasSecondaryReelCue = true
-            }
-        }
-        return hasReelsLabel && hasSecondaryReelCue
-    }
+    private fun UiNodeSnapshot.hasLabel(labels: Set<String>): Boolean =
+        text?.trim()?.lowercase() in labels || contentDescription?.trim()?.lowercase() in labels
 
-    private fun isExactLabel(node: UiNodeSnapshot, expectedLower: String): Boolean {
-        val t = node.text?.trim()?.lowercase()
-        val d = node.contentDescription?.trim()?.lowercase()
-        return t == expectedLower || d == expectedLower
-    }
+    private fun UiNodeSnapshot.hasTabLabel(label: String): Boolean =
+        text?.trim()?.equals(label, ignoreCase = true) == true ||
+            contentDescription?.substringBefore(',')?.trim()?.equals(label, ignoreCase = true) == true
 
-    private fun containsAny(textLower: String, descLower: String, vararg phrases: String): Boolean =
-        phrases.any { phrase -> phrase in textLower || phrase in descLower }
 
     private companion object {
         val YOUTUBE_FULLSCREEN_PLAYER_IDS: Set<String> = setOf(
@@ -287,29 +237,32 @@ class AccessibilityBlockDetector(
             "reel_video_player",
             "shorts_player_view",
             "reel_player_overlay_container",
-            "reel_dyn_remix",
-            "reel_dyn_like",
-            "reel_dyn_comment",
         )
 
         val FACEBOOK_REELS_ACTIVITY_HINTS: Set<String> = setOf(
             "fbshorts",
             "reelsviewer",
+            "reelsactivity",
             "reels_viewer",
             "shortsviewer",
         )
 
         val FACEBOOK_LEGACY_REELS_IDS: Set<String> = setOf(
             "reels_viewer",
-            "fb_shorts",
             "reels_player",
             "fb_shorts_viewer",
         )
 
-        val PAGER_CLASS_HINTS: Set<String> = setOf(
-            "viewpager2",
-            "viewpager",
-            "recyclerview",
+        val CREATION_LABELS = setOf("create reel", "create a reel", "tạo thước phim")
+        val PLAYER_LABELS = setOf("original audio", "âm thanh gốc", "remix", "phối lại")
+        val YOUTUBE_VIEWER_TITLES = setOf("shorts", "shorts - youtube", "youtube shorts")
+        val FACEBOOK_VIEWER_TITLES = setOf(
+            "reels", "thước phim", "reels | facebook", "thước phim | facebook",
+            "reels - facebook", "thước phim - facebook",
+        )
+        val PAGE_TITLE_IDS = setOf("page_title", "toolbar_title", "custom_tabs_toolbar_title")
+        val BROWSER_URL_BAR_LABELS = setOf(
+            "address bar", "thanh địa chỉ", "search or type web address", "tìm kiếm hoặc nhập địa chỉ web",
         )
 
         val BROWSER_URL_BAR_IDS: Set<String> = setOf(
@@ -317,9 +270,13 @@ class AccessibilityBlockDetector(
             "mozac_browser_toolbar_url_view",
             "location_bar_edit_text",
             "url_field",
-            "search_box_text",
             "omnibox_text",
             "addressbaredit",
+            "address_bar",
+            "urlbar",
+            "omnibartextinput",
+            "mozac_browser_toolbar_edit_url_view",
+            "custom_tabs_toolbar_url",
         )
     }
 }

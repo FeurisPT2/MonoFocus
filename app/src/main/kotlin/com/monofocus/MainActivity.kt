@@ -11,6 +11,7 @@ import com.monofocus.ui.theme.MonoFocusTheme
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        setTheme(R.style.Theme_MonoFocus)
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 

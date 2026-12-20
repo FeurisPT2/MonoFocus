@@ -5,6 +5,9 @@ import com.monofocus.core.model.ScheduleRule
 import com.monofocus.core.model.Weekday
 import java.time.LocalDateTime
 import java.time.LocalTime
+import java.time.Instant
+import java.time.ZonedDateTime
+import java.time.LocalDate
 
 object ScheduleEvaluator {
     private const val MINUTES_PER_DAY = 1440
@@ -91,4 +94,25 @@ object ScheduleEvaluator {
 
     private fun minuteToLocalTime(minuteOfDay: Int): LocalTime =
         LocalTime.of(minuteOfDay / 60, minuteOfDay % 60)
+
+    /** Include both occurrences of repeated local times and the clock jump itself. */
+    internal fun boundaries(rules: List<ScheduleRule>, from: ZonedDateTime): Set<Instant> = buildSet {
+        val zoneRules = from.zone.rules
+        fun addBoundary(date: LocalDate, minute: Int) {
+            val local = date.atTime(minuteToLocalTime(minute))
+            zoneRules.getValidOffsets(local).forEach { add(local.toInstant(it)) }
+        }
+        for (offset in -1L..8L) {
+            val date = from.toLocalDate().plusDays(offset)
+            val day = Weekday.fromJavaDayOfWeek(date.dayOfWeek)
+            for (rule in rules) {
+                if (day !in rule.days) continue
+                addBoundary(date, rule.startMinuteOfDay)
+                addBoundary(if (rule.isOvernight) date.plusDays(1) else date, rule.endMinuteOfDay)
+            }
+        }
+        zoneRules.nextTransition(from.toInstant())?.instant?.let {
+            if (it <= from.plusDays(8).toInstant()) add(it)
+        }
+    }
 }

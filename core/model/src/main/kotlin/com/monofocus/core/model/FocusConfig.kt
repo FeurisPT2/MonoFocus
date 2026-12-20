@@ -19,4 +19,18 @@ data class FocusConfig(
     val schedules: List<ScheduleRule> = emptyList(),
     val operationMode: OperationMode = OperationMode.NON_ROOT,
     val operationModeSelected: Boolean = false,
+    val statsCooldownSeconds: Int = 15,
+    val session: TimedSession? = null,
 )
+
+/** An overlay on the usual modes. Deadlines survive process death and changes of time zone. */
+@Serializable
+data class TimedSession(
+    val targets: Set<BlockTarget>,
+    val block: Boolean,
+    val startedAtMillis: Long,
+    val endsAtMillis: Long,
+) {
+    fun isActive(nowMillis: Long): Boolean =
+        targets.isNotEmpty() && nowMillis in startedAtMillis until endsAtMillis
+}

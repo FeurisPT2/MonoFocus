@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="launcher_background">#0B1010</color>
+    <color name="brand_paper">#F5FAF7</color>
+    <color name="brand_mint">#43E5A0</color>
+    <color name="brand_ink">@color/launcher_background</color>
+    <color name="brand_accent">#008556</color>
+    <color name="brand_surface">@color/brand_paper</color>
+</resources>

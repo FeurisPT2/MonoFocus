@@ -21,7 +21,7 @@ object XposedConfigReader {
     private const val RELOAD_THROTTLE_MS = 4_000L
 
     private val policyEvaluator = BlockPolicyEvaluator()
-    private val cachedConfig = AtomicReference(FocusConfig())
+    private val cachedConfig = AtomicReference(FocusConfig(masterEnabled = false))
     private val lastCheckElapsedMs = AtomicLong(0L)
     private val prefsRef = AtomicReference<XSharedPreferences?>(null)
 
@@ -53,9 +53,7 @@ object XposedConfigReader {
             if (lastCheck == 0L || prefs.hasFileChanged()) {
                 prefs.reload()
                 val raw = prefs.getString(XposedPrefsContract.KEY_CONFIG_JSON, null)
-                FocusConfigCodec.decode(raw)?.let { decoded ->
-                    cachedConfig.set(decoded)
-                }
+                cachedConfig.set(FocusConfigCodec.decode(raw) ?: FocusConfig(masterEnabled = false))
             }
         }
     }

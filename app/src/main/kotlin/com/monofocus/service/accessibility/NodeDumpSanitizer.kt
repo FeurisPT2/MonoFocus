@@ -1,9 +1,9 @@
 package com.monofocus.service.accessibility
 
 object NodeDumpSanitizer {
-    private val EMAIL_REGEX = Regex("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}")
-    private val LONG_DIGITS_REGEX = Regex("\\d{7,}")
-    private val URL_QUERY_REGEX = Regex("(https?://[^\\s?]+|\\b[a-z0-9.-]+\\.[a-z]{2,}/[^\\s?]+)\\?[^\\s]+", RegexOption.IGNORE_CASE)
+    private val CLASS_NAME = Regex("[A-Za-z_$][A-Za-z0-9_$.]{0,159}")
+    private val RESOURCE_ID = Regex("[A-Za-z_][A-Za-z0-9_.]{0,99}:id/[A-Za-z_][A-Za-z0-9_.]{0,99}")
+    private val LONG_DIGITS = Regex("[0-9]{7,}")
 
     private val SAFE_UI_KEYWORDS: Set<String> = setOf(
         "shorts",
@@ -26,15 +26,19 @@ object NodeDumpSanitizer {
         timestampIso: String,
     ): String = buildString {
         appendLine("timestamp=$timestampIso")
-        appendLine("package=${window.packageName}")
-        appendLine("class=${window.className ?: "null"}")
+        appendLine("package=${safeClassName(window.packageName)}")
+        appendLine("class=${safeClassName(window.className)}")
         appendLine("screen=${window.screenWidth}x${window.screenHeight}")
         appendLine("nodes=${window.nodes.size}")
         for (node in window.nodes) {
             val indent = "  ".repeat(node.depth.coerceIn(0, 12))
             append(indent)
-            append(node.className ?: "View")
-            node.viewIdResourceName?.let { append(" id=").append(it) }
+            append(safeClassName(node.className))
+            node.viewIdResourceName?.let { id ->
+                if (RESOURCE_ID.matches(id) && !LONG_DIGITS.containsMatchIn(id)) {
+                    append(" id=").append(id)
+                }
+            }
             if (node.isSelected) append(" [selected]")
             if (node.isClickable) append(" [clickable]")
             if (!node.isVisibleToUser) append(" [hidden]")
@@ -45,22 +49,19 @@ object NodeDumpSanitizer {
         }
     }
 
+    private fun safeClassName(name: String?): String =
+        name?.takeIf { CLASS_NAME.matches(it) && !LONG_DIGITS.containsMatchIn(it) } ?: "View"
+
+    // Keep only known control labels. Even a short string, URL path or fragment can be sensitive.
     internal fun sanitizeLabel(raw: String?): String? {
         val trimmed = raw?.trim() ?: return null
         if (trimmed.isEmpty()) return null
-        val lower = trimmed.lowercase()
-        if (lower in SAFE_UI_KEYWORDS) return trimmed
-
-        var sanitized = URL_QUERY_REGEX.replace(trimmed) { match ->
-            "${match.groupValues[1]}?[REDACTED]"
+        return when {
+            trimmed.length <= 24 && trimmed.lowercase() in SAFE_UI_KEYWORDS -> trimmed
+            "://" in trimmed -> "[REDACTED_URL]"
+            '@' in trimmed -> "[REDACTED_EMAIL]"
+            trimmed.all { it.isDigit() } -> "[REDACTED_NUM]"
+            else -> "<text len=${trimmed.length}>"
         }
-        sanitized = EMAIL_REGEX.replace(sanitized, "[REDACTED_EMAIL]")
-        sanitized = LONG_DIGITS_REGEX.replace(sanitized, "[REDACTED_NUM]")
-
-        val hasRedactionToken = "[REDACTED" in sanitized
-        if (trimmed.length > 24 && !hasRedactionToken && "://" !in trimmed && !trimmed.contains("/")) {
-            return "<text len=${trimmed.length}>"
-        }
-        return sanitized
     }
 }

@@ -2,6 +2,7 @@ package com.monofocus.core.policy
 
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -162,6 +163,60 @@ class DnsPacketCodecTest {
         pointerDns[12] = 0xC0.toByte()
         pointerDns[13] = 0x0C.toByte()
         assertNull(DnsPacketCodec.parseTunPacket(buildIpv4UdpPacket(srcIp, dstIp, 50000, 53, pointerDns)))
+    }
+
+    @Test
+    fun requiresSingleStandardQuestionIncludingQnameTerminatorWithinWireLimit() {
+        fun parse(domain: String, flags: Int = 0x0100, questions: Int = 1): DnsPacketCodec.ParsedDnsRequest? {
+            val query = buildDnsQueryPayload(42, flags, domain, 1, 1).apply {
+                DnsPacketCodec.writeUInt16(this, 4, questions)
+            }
+            return DnsPacketCodec.parseTunPacket(buildIpv4UdpPacket(ByteArray(4), ByteArray(4), 50000, 53, query))
+        }
+
+        assertNull(parse("example.org", questions = 2))
+        assertNull(parse("example.org", questions = 0))
+        assertNull(parse("example.org", flags = 0x2800)) // DNS UPDATE
+        val longest = ("a".repeat(63) + ".").repeat(3) + "b".repeat(61)
+        assertNotNull(parse(longest))
+        assertNull(parse(longest + "b"))
+    }
+
+    @Test
+    fun upstreamResponseRequiresMatchingIdOpcodeQuestionNameTypeAndClass() {
+        val request = DnsPacketCodec.parseTunPacket(
+            buildIpv4UdpPacket(ByteArray(4), ByteArray(4), 50000, 53, buildDnsQueryPayload(42, 0x0100, "ExAmple.Org", 1, 1)),
+        )!!
+        fun accepts(
+            id: Int = 42,
+            flags: Int = 0x8180,
+            domain: String = "example.org",
+            type: Int = 1,
+            queryClass: Int = 1,
+        ) = DnsPacketCodec.isResponseFor(request, buildDnsQueryPayload(id, flags, domain, type, queryClass))
+
+        assertTrue(accepts())
+        assertTrue(accepts(flags = 0x8183))
+        assertFalse(accepts(id = 43))
+        assertFalse(accepts(flags = 0x0100))
+        assertFalse(accepts(flags = 0x8980))
+        assertFalse(accepts(domain = "example.com"))
+        assertFalse(accepts(type = 28))
+        assertFalse(accepts(queryClass = 3))
+        assertFalse(DnsPacketCodec.isResponseFor(request, ByteArray(0)))
+        assertFalse(DnsPacketCodec.isResponseFor(request, DnsPacketCodec.buildNxDomainPayload(request).dropLast(1).toByteArray()))
+        assertFalse(DnsPacketCodec.isResponseFor(request, DnsPacketCodec.buildNxDomainPayload(request).apply { this[5] = 2 }))
+    }
+
+    @Test
+    fun upstreamFailureReturnsServfailForTheOriginalQuestionNotABlock() {
+        val request = DnsPacketCodec.parseTunPacket(
+            buildIpv6UdpPacket(ByteArray(16), ByteArray(16), 50000, 53, buildDnsQueryPayload(42, 0x0100, "example.org", 28, 1)),
+        )!!
+        val response = DnsPacketCodec.buildServerFailureResponse(request)
+        assertTrue(DnsPacketCodec.verifyUdpChecksum(response))
+        assertTrue(DnsPacketCodec.isResponseFor(request, response.copyOfRange(48, response.size)))
+        assertEquals(0x8182, DnsPacketCodec.readUInt16(response, 50))
     }
 
     private fun buildDnsQueryPayload(

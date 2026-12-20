@@ -12,6 +12,7 @@ import com.monofocus.core.model.FocusConfig
 import com.monofocus.core.model.OperationMode
 import com.monofocus.core.model.ScheduleRule
 import com.monofocus.core.model.Weekday
+import com.monofocus.core.model.TimedSession
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -22,6 +23,22 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FocusConfigRepositoryTest {
+    @Test fun timedOverridesAreMirroredAndScheduleModesAreOptIn() = runTest {
+        val mirror = FakeConfigMirror()
+        val repo = FocusConfigRepository(FakeSettingsStore(), FakeScheduleRuleDao(), mirror)
+        val target = BlockTarget.YOUTUBE_SHORTS
+        val rule = ScheduleRule(0, "Học", 480, 540, Weekday.ALL, setOf(target))
+        val id = repo.upsertScheduleRule(rule)
+        assertEquals(BlockMode.ALWAYS, repo.getCurrentConfig().targetModes[target])
+        repo.upsertScheduleRule(rule.copy(id = id), applyToTargets = true)
+        val session = TimedSession(setOf(target), false, 100, 200)
+        repo.setSession(session)
+        val latest = mirror.syncedConfigs.last()
+        assertEquals(session, latest.session)
+        assertEquals(BlockMode.SCHEDULED, latest.targetModes[target])
+        assertEquals(BlockMode.ALWAYS, latest.targetModes[BlockTarget.TIKTOK])
+        assertEquals(null, repo.setMasterEnabled(false).session)
+    }
 
     @Test
     fun combinesSettingsAndSchedulesAndSyncsOnEveryMutation() = runTest {
@@ -84,7 +101,15 @@ class FocusConfigRepositoryTest {
         override val settingsFlow: Flow<FocusSettings> = state
 
         override suspend fun setMasterEnabled(enabled: Boolean) {
-            state.value = state.value.copy(masterEnabled = enabled)
+            state.value = state.value.copy(masterEnabled = enabled, session = state.value.session.takeIf { enabled })
+        }
+
+        override suspend fun setSession(session: TimedSession?) {
+            state.value = state.value.copy(session = session)
+        }
+
+        override suspend fun applySchedule(targets: Set<BlockTarget>) {
+            targets.forEach { setTargetMode(it, BlockMode.SCHEDULED) }
         }
 
         override suspend fun setTargetMode(target: BlockTarget, mode: BlockMode) {

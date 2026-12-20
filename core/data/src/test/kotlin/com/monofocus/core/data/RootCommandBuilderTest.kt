@@ -7,6 +7,21 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RootCommandBuilderTest {
+    @Test fun routineUnsuspendRequiresAnOwnershipRecord() {
+        val pkg = "com.ss.android.ugc.trill"
+        val managed = RootCommandBuilder.buildManagedSuspendCommand(pkg, 10200, false)
+        assertTrue("suspended.$pkg ] || exit 0" in managed)
+        assertTrue("User 0:" in managed)
+        val emergency = RootCommandBuilder.buildManagedSuspendCommand(pkg, 10200, false, emergency = true)
+        assertTrue("suspended.$pkg ] || exit 0" !in emergency)
+    }
+
+    @Test fun bothFirewallFamiliesRefreshOnlyTheDedicatedChain() {
+        val commands = RootCommandBuilder.buildFirewallSyncCommands(setOf(10299))
+        assertEquals(2, commands.size)
+        assertTrue(commands.all { "-F MONOFOCUS_UID" in it && "-F OUTPUT" !in it && "--uid-owner 10299" in it })
+        assertTrue(RootCommandBuilder.buildFirewallSyncCommands(emptySet()).all { "-X MONOFOCUS_UID" in it })
+    }
 
     @Test
     fun buildsPmSuspendAndUnsuspendCommands() {

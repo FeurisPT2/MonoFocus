@@ -8,12 +8,26 @@ BASE_HOSTS="/system/etc/hosts"
 MARKER_START="# >>> MONOFOCUS START"
 MARKER_END="# <<< MONOFOCUS END"
 
-mkdir -p "$CONFIG_DIR"
+mkdir -p "$CONFIG_DIR" || exit 1
 
 USE_NSENTER=0
 if command -v nsenter >/dev/null 2>&1 && [ -r /proc/1/ns/mnt ]; then
   USE_NSENTER=1
 fi
+
+run_awk() {
+  if command -v awk >/dev/null 2>&1; then
+    awk "$@"
+  elif [ -x /data/adb/magisk/busybox ]; then
+    /data/adb/magisk/busybox awk "$@"
+  elif [ -x /data/adb/ksu/bin/busybox ]; then
+    /data/adb/ksu/bin/busybox awk "$@"
+  elif [ -x /data/adb/ap/bin/busybox ]; then
+    /data/adb/ap/bin/busybox awk "$@"
+  else
+    return 127
+  fi
+}
 
 is_already_our_mount() {
   [ -f "$ACTIVE_HOSTS" ] || return 1
@@ -27,17 +41,14 @@ is_already_our_mount() {
     [ "$ACTIVE_ID" = "$BASE_ID" ]
     return $?
   fi
-  MOUNTS_FILE="/proc/mounts"
-  if [ -r /proc/1/mounts ]; then
-    MOUNTS_FILE="/proc/1/mounts"
-  fi
-  grep -q " $BASE_HOSTS " "$MOUNTS_FILE" 2>/dev/null
+  return 1
 }
 
 HOSTS_ENABLED=1
 BLOCK_ACTIVE=1
 if [ -f "$CONFIG_FILE" ]; then
-  . "$CONFIG_FILE"
+  grep -qx 'HOSTS_ENABLED=0' "$CONFIG_FILE" && HOSTS_ENABLED=0
+  grep -qx 'BLOCK_ACTIVE=0' "$CONFIG_FILE" && BLOCK_ACTIVE=0
 fi
 
 if [ ! -f "$BLOCKLIST" ] && [ -f "$MODDIR/hosts/tiktok.hosts" ]; then
@@ -45,40 +56,52 @@ if [ ! -f "$BLOCKLIST" ] && [ -f "$MODDIR/hosts/tiktok.hosts" ]; then
 fi
 
 # Strip previous MonoFocus block while keeping existing entries (e.g. AdAway) intact.
-TMP_BASE="$CONFIG_DIR/hosts.base.tmp"
+TMP_OUT="$(mktemp "$CONFIG_DIR/hosts.out.XXXXXX")" || exit 1
+trap 'rm -f "$TMP_OUT"' EXIT
 if [ -f "$ACTIVE_HOSTS" ] && is_already_our_mount; then
-  SOURCE_HOSTS="$ACTIVE_HOSTS"
+  run_awk -v s="$MARKER_START" -v e="$MARKER_END" '
+    $0 == s { if (skip) exit 1; skip = 1; next }
+    $0 == e { if (!skip) exit 1; skip = 0; next }
+    !skip { print }
+    END { if (skip) exit 1 }
+  ' "$ACTIVE_HOSTS" > "$TMP_OUT" || exit 1
 else
-  SOURCE_HOSTS="$BASE_HOSTS"
+  {
+    if [ "$USE_NSENTER" = "1" ]; then
+      nsenter -t 1 -m -- cat "$BASE_HOSTS" 2>/dev/null || cat "$BASE_HOSTS"
+    else
+      cat "$BASE_HOSTS"
+    fi
+  } | run_awk -v s="$MARKER_START" -v e="$MARKER_END" '
+    $0 == s { if (skip) exit 1; skip = 1; next }
+    $0 == e { if (!skip) exit 1; skip = 0; next }
+    !skip { print }
+    END { if (skip) exit 1 }
+  ' > "$TMP_OUT" || exit 1
 fi
 
-awk -v s="$MARKER_START" -v e="$MARKER_END" '
-  $0 == s { skip = 1; next }
-  $0 == e { skip = 0; next }
-  !skip { print }
-' "$SOURCE_HOSTS" > "$TMP_BASE"
-
-TMP_OUT="$CONFIG_DIR/hosts.out.tmp"
-cat "$TMP_BASE" > "$TMP_OUT"
-
-if [ "$HOSTS_ENABLED" = "1" ] && [ "$BLOCK_ACTIVE" = "1" ] && [ -f "$BLOCKLIST" ]; then
-  printf '\n%s\n' "$MARKER_START" >> "$TMP_OUT"
-  cat "$BLOCKLIST" >> "$TMP_OUT"
-  printf '%s\n' "$MARKER_END" >> "$TMP_OUT"
+if [ "$HOSTS_ENABLED" = "1" ] && [ "$BLOCK_ACTIVE" = "1" ]; then
+  [ -s "$BLOCKLIST" ] || exit 1
+  printf '%s\n' "$MARKER_START" >> "$TMP_OUT" || exit 1
+  run_awk '{print}' "$BLOCKLIST" >> "$TMP_OUT" || exit 1
+  printf '%s\n' "$MARKER_END" >> "$TMP_OUT" || exit 1
+elif ! is_already_our_mount; then
+  # A disabled module must not cover another app's hosts mount.
+  exit 0
 fi
 
 # Overwrite in place so an existing bind mount keeps the same inode and updates live.
-cat "$TMP_OUT" > "$ACTIVE_HOSTS"
-rm -f "$TMP_OUT" "$TMP_BASE"
+if is_already_our_mount && cmp -s "$TMP_OUT" "$ACTIVE_HOSTS"; then exit 0; fi
+cat "$TMP_OUT" > "$ACTIVE_HOSTS" || exit 1
 chmod 0644 "$ACTIVE_HOSTS"
 chcon u:object_r:system_file:s0 "$ACTIVE_HOSTS" 2>/dev/null || true
 
 # Bind-mount dynamically in the global mount namespace without stacking mounts or rebooting.
 if ! is_already_our_mount; then
   if [ "$USE_NSENTER" = "1" ]; then
-    nsenter -t 1 -m -- mount -o bind "$ACTIVE_HOSTS" "$BASE_HOSTS" 2>/dev/null || mount -o bind "$ACTIVE_HOSTS" "$BASE_HOSTS" 2>/dev/null || true
+    nsenter -t 1 -m -- mount -o bind "$ACTIVE_HOSTS" "$BASE_HOSTS" 2>/dev/null || mount -o bind "$ACTIVE_HOSTS" "$BASE_HOSTS" || exit 1
   else
-    mount -o bind "$ACTIVE_HOSTS" "$BASE_HOSTS" 2>/dev/null || true
+    mount -o bind "$ACTIVE_HOSTS" "$BASE_HOSTS" || exit 1
   fi
 fi
 

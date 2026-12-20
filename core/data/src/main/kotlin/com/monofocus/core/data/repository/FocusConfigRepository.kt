@@ -10,6 +10,9 @@ import com.monofocus.core.model.BlockTarget
 import com.monofocus.core.model.FocusConfig
 import com.monofocus.core.model.OperationMode
 import com.monofocus.core.model.ScheduleRule
+import com.monofocus.core.model.TimedSession
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
@@ -20,6 +23,7 @@ class FocusConfigRepository(
     private val configMirror: ConfigMirror,
     private val onConfigChanged: suspend (FocusConfig) -> Unit = {},
 ) {
+    private val syncMutex = Mutex()
     val configFlow: Flow<FocusConfig> = combine(
         settingsStore.settingsFlow,
         scheduleRuleDao.observeAll(),
@@ -36,18 +40,28 @@ class FocusConfigRepository(
             schedules = ruleEntities.map { it.toDomain() },
             operationMode = settings.operationMode,
             operationModeSelected = settings.operationModeSelected,
+            statsCooldownSeconds = settings.statsCooldownSeconds,
+            session = settings.session,
         )
     }
 
     suspend fun getCurrentConfig(): FocusConfig = configFlow.first()
 
-    suspend fun syncNow(notifyListener: Boolean = true): FocusConfig {
+    // Alarms, quick settings and UI actions can race. Read fresh data inside the lock
+    // so that an older mirror or a slower root command cannot win the last write.
+    suspend fun syncNow(notifyListener: Boolean = true): FocusConfig = syncMutex.withLock {
         val current = getCurrentConfig()
         configMirror.sync(current)
         if (notifyListener) {
             onConfigChanged(current)
         }
-        return current
+        current
+    }
+
+    suspend fun setSession(session: TimedSession?): FocusConfig {
+        require(session == null || (session.targets.isNotEmpty() && session.endsAtMillis > session.startedAtMillis))
+        settingsStore.setSession(session)
+        return syncNow()
     }
 
     suspend fun setMasterEnabled(enabled: Boolean): FocusConfig {
@@ -60,8 +74,10 @@ class FocusConfigRepository(
         return syncNow()
     }
 
-    suspend fun upsertScheduleRule(rule: ScheduleRule): Long {
+    suspend fun upsertScheduleRule(rule: ScheduleRule, applyToTargets: Boolean = false): Long {
+        require(rule.isValid())
         val id = scheduleRuleDao.upsert(rule.toEntity())
+        if (applyToTargets && rule.enabled) settingsStore.applySchedule(rule.targets)
         syncNow()
         return id
     }

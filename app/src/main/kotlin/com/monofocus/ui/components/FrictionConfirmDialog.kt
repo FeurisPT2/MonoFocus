@@ -103,7 +103,7 @@ fun FrictionConfirmDialog(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(
-                    text = "Strict Mode đang bật. Hãy hít thở chậm, chờ hết đếm ngược và gõ lại cụm từ xác nhận bên dưới (không dấu).",
+                    text = "Chế độ nghiêm ngặt đang bật. Hãy hít thở chậm, chờ hết đếm ngược và gõ lại cụm từ xác nhận bên dưới (không dấu).",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -227,7 +227,7 @@ fun FrictionConfirmDialog(
                     label = "friction_confirm_label",
                 ) { waiting ->
                     Text(
-                        text = if (waiting) "Chờ ${remainingSeconds}s" else "Xác nhận tắt",
+                        text = if (waiting) "Chờ ${remainingSeconds}s" else "Xác nhận",
                         style = MaterialTheme.typography.labelLarge.copy(
                             fontFeatureSettings = "tnum",
                         ),

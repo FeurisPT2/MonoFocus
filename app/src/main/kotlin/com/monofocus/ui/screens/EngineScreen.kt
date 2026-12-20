@@ -75,6 +75,9 @@ fun EngineScreen(
     onToggleBlockFbWatch: (Boolean) -> Unit,
     onToggleBlockToast: (Boolean) -> Unit,
     onToggleStrictMode: (Boolean) -> Unit,
+    onStrictCooldown: (Int) -> Unit,
+    onStatsCooldown: (Int) -> Unit,
+    onAddTile: () -> Unit,
     onCopyDiagnosticDump: () -> Unit,
     onShareDiagnosticDump: () -> Unit,
     contentPadding: PaddingValues,
@@ -88,25 +91,33 @@ fun EngineScreen(
     val rootManagerLabel = UiFormatters.rootManagerLabel(status.rootManagerType)
 
     val modeSummary = if (effectiveMode == OperationMode.ROOT) {
+        val enabledTargets = uiState.config.targetModes.filterValues { it != com.monofocus.core.model.BlockMode.DISABLED }.keys
+        val missingNonTikTokLayer = !status.lsposedActive && !status.accessibilityEnabled &&
+            enabledTargets.any { it != com.monofocus.core.model.BlockTarget.TIKTOK }
         val hasRootLayer = status.lsposedActive || status.magiskModuleInstalled
         if (hasRootLayer) {
+            val healthy = (!privateDnsActive || status.magiskModuleInstalled) && !missingNonTikTokLayer
             EngineHealthSummary(
                 label = "Root ($rootManagerLabel)",
                 detail = buildString {
-                    if (status.lsposedActive) append("LSPosed đang active. ")
+                    if (status.lsposedActive) append("LSPosed đang bật. ")
                     if (status.magiskModuleInstalled) append("Dynamic Hosts sẵn sàng. ")
+                    if (missingNonTikTokLayer) {
+                        append("Magisk Hosts chỉ chặn TikTok — bật LSPosed hoặc Trợ năng cho Shorts & Reels. ")
+                    }
                     if (privateDnsActive && !status.magiskModuleInstalled) {
                         append("Private DNS đang bật (cần Magisk/KSU Hosts). ")
                     }
-                    if (!status.accessibilityEnabled) {
-                        append("Accessibility tùy chọn (chỉ cho trình duyệt).")
+                    if (!status.accessibilityEnabled && !missingNonTikTokLayer) {
+                        append("Bật Trợ năng cho trình duyệt và ứng dụng ngoài phạm vi LSPosed.")
                     }
                 }.trim(),
-                isHealthy = !privateDnsActive || status.magiskModuleInstalled,
-                badgeText = if (!privateDnsActive || status.magiskModuleInstalled) {
-                    if (status.lsposedActive && status.magiskModuleInstalled) "Tối ưu" else "Hoạt động"
-                } else {
-                    "Cần kiểm tra"
+                isHealthy = healthy,
+                badgeText = when {
+                    healthy && status.lsposedActive && status.magiskModuleInstalled -> "Tối ưu"
+                    healthy -> "Hoạt động"
+                    missingNonTikTokLayer -> "Một phần"
+                    else -> "Cần kiểm tra"
                 },
             )
         } else {
@@ -121,18 +132,18 @@ fun EngineScreen(
         when {
             status.accessibilityEnabled && status.vpnActive && !privateDnsActive ->
                 EngineHealthSummary(
-                    label = "Non-Root (A11y + VPN)",
-                    detail = "Accessibility và Local DNS VPN đang hoạt động.",
+                    label = "Trợ năng và VPN",
+                    detail = "Hai lớp bảo vệ đang hoạt động.",
                     isHealthy = true,
                     badgeText = "Hoạt động",
                 )
             status.accessibilityEnabled ->
                 EngineHealthSummary(
-                    label = "Non-Root (A11y)",
+                    label = "Trợ năng đang bật",
                     detail = if (privateDnsActive) {
                         "Private DNS đang bật nên DNS VPN sẽ bị bỏ qua."
                     } else {
-                        "Bật Local DNS VPN nếu cần chặn triệt để TikTok."
+                        "Bật DNS VPN nếu cần chặn triệt để TikTok."
                     },
                     isHealthy = false,
                     badgeText = "Một phần",
@@ -140,7 +151,7 @@ fun EngineScreen(
             else ->
                 EngineHealthSummary(
                     label = "Chưa hoàn tất",
-                    detail = "Hãy hoàn thành checklist Non-Root để kích hoạt chặn.",
+                    detail = "Bật Trợ năng để chặn video ngắn. Bật thêm DNS VPN nếu cần chặn TikTok.",
                     isHealthy = false,
                     badgeText = "Cần bật",
                 )
@@ -159,14 +170,7 @@ fun EngineScreen(
     ) {
         item(key = "health_overview", contentType = "overview") {
             val accent = if (modeSummary.isHealthy) statusColors.emerald else statusColors.amber
-            val accentContainer = if (modeSummary.isHealthy) statusColors.emeraldContainer else statusColors.amberContainer
-            val accentBorder = if (modeSummary.isHealthy) statusColors.emeraldBorder else statusColors.amberBorder
-
-            SectionCard(
-                containerColor = accentContainer,
-                borderColor = accentBorder,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
+            SectionCard {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -185,7 +189,6 @@ fun EngineScreen(
                             text = modeSummary.label,
                             style = MaterialTheme.typography.titleLarge,
                             color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
@@ -208,8 +211,8 @@ fun EngineScreen(
                         } else {
                             Icon(
                                 imageVector = Icons.Default.Refresh,
-                                contentDescription = "Làm mới trạng thái Engine",
-                                tint = MaterialTheme.colorScheme.onSurface,
+                                contentDescription = "Cập nhật trạng thái bảo vệ",
+                                tint = MaterialTheme.colorScheme.primary,
                             )
                         }
                     }
@@ -232,8 +235,6 @@ fun EngineScreen(
                         Text(
                             text = "Chế độ hoạt động",
                             style = MaterialTheme.typography.titleMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
                         Spacer(modifier = Modifier.size(8.dp))
@@ -248,7 +249,7 @@ fun EngineScreen(
                         modeOptions.forEachIndexed { index, option ->
                             SegmentedButton(
                                 selected = effectiveMode == option,
-                                onClick = { onSelectOperationMode(option) },
+                                onClick = { if (option != effectiveMode) onSelectOperationMode(option) },
                                 enabled = option == OperationMode.NON_ROOT || status.rootAvailable,
                                 shape = SegmentedButtonDefaults.itemShape(
                                     index = index,
@@ -269,11 +270,11 @@ fun EngineScreen(
                     Text(
                         text = when {
                             effectiveMode == OperationMode.ROOT ->
-                                "Đang dùng Root ($rootManagerLabel): LSPosed, Dynamic Hosts & Firewall đang hoạt động; Accessibility chỉ cần cho trình duyệt."
+                                "Đang dùng Root ($rootManagerLabel). Xem từng lớp bên dưới. Bật Trợ năng để hỗ trợ trình duyệt và ứng dụng chưa có hook."
                             status.rootAvailable ->
                                 "Đang dùng Non-Root (đã phát hiện $rootManagerLabel): các lớp LSPosed, Hosts, Firewall và Suspend đang tạm nghỉ."
                             else ->
-                                "Chưa phát hiện quyền Root — đang chạy ở chế độ Non-Root."
+                                "Bạn có thể dùng Trợ năng và VPN trên máy không có Root."
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -282,6 +283,16 @@ fun EngineScreen(
             }
         }
 
+        if (uiState.rootFailures.isNotEmpty()) {
+            item(key = "root_failures") {
+                SectionCard(containerColor = statusColors.amberContainer, borderColor = statusColors.amberBorder) {
+                    Text("Chưa đồng bộ được", style = MaterialTheme.typography.titleMedium, color = statusColors.amber)
+                    Text(uiState.rootFailures.joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
+                    Text("Kiểm tra quyền Root và trạng thái thực tế trước khi gỡ ứng dụng.")
+                    OutlinedButton(onClick = onRefreshStatus) { Text("Đồng bộ lại") }
+                }
+            }
+        }
         if (privateDnsActive) {
             item(key = "private_dns_warning", contentType = "warning") {
                 SectionCard(
@@ -355,8 +366,8 @@ fun EngineScreen(
             }
             item(key = "restricted_settings_guide", contentType = "collapsible") {
                 CollapsibleSectionCard(
-                    title = "Hướng dẫn Restricted Settings",
-                    subtitle = "Android 13–15 · Chỉ cần nếu muốn bật Accessibility cho trình duyệt",
+                    title = "Mở khóa cài đặt bị hạn chế",
+                    subtitle = "Android 13–15 · Chỉ cần nếu muốn bật Trợ năng cho trình duyệt",
                     badgeText = null,
                     badgeColor = statusColors.amber,
                     badgeContainerColor = statusColors.amberContainer,
@@ -364,7 +375,7 @@ fun EngineScreen(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
-                        text = "Mở App Info → nhấn dấu 3 chấm ở góc trên bên phải → chọn \"Cho phép cài đặt bị hạn chế\", sau đó quay lại Accessibility để bật MonoFocus.",
+                        text = "Mở Thông tin ứng dụng → nhấn dấu 3 chấm ở góc trên bên phải → chọn \"Cho phép cài đặt bị hạn chế\", sau đó quay lại Trợ năng để bật MonoFocus.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -383,8 +394,8 @@ fun EngineScreen(
             }
             item(key = "restricted_settings_guide", contentType = "collapsible") {
                 CollapsibleSectionCard(
-                    title = "Hướng dẫn Restricted Settings",
-                    subtitle = "Android 13–15 · Nút bật Accessibility bị khóa?",
+                    title = "Mở khóa cài đặt bị hạn chế",
+                    subtitle = "Android 13–15 · Nút bật Trợ năng bị khóa?",
                     badgeText = if (!status.accessibilityEnabled) "Cần xem" else null,
                     badgeColor = statusColors.amber,
                     badgeContainerColor = statusColors.amberContainer,
@@ -392,7 +403,7 @@ fun EngineScreen(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
-                        text = "Mở App Info → nhấn dấu 3 chấm ở góc trên bên phải → chọn \"Cho phép cài đặt bị hạn chế\", sau đó quay lại Accessibility để bật MonoFocus.",
+                        text = "Mở Thông tin ứng dụng → nhấn dấu 3 chấm ở góc trên bên phải → chọn \"Cho phép cài đặt bị hạn chế\", sau đó quay lại Trợ năng để bật MonoFocus.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -417,25 +428,51 @@ fun EngineScreen(
             }
         }
 
+        item(key = "preferences_title") {
+            Text("Tùy chỉnh", Modifier.padding(top = 10.dp), style = MaterialTheme.typography.titleLarge)
+        }
+
         item(key = "section_ux", contentType = "card") {
             SectionCard(modifier = Modifier.fillMaxWidth()) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = "Tùy chọn & Chống tự lách",
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-
                     ToggleSettingRow(
-                        title = "Strict / Friction Mode",
-                        subtitle = "Yêu cầu đếm ngược ${uiState.config.strictCooldownSeconds}s + nhập câu xác nhận trước khi tắt trong giờ chặn.",
+                        title = "Chế độ nghiêm ngặt",
+                        subtitle = "Chờ ${uiState.config.strictCooldownSeconds} giây và nhập câu xác nhận trước khi tắt bảo vệ trong giờ chặn.",
                         checked = uiState.config.strictModeEnabled,
                         onCheckedChange = onToggleStrictMode,
                     )
+                    if (uiState.config.strictModeEnabled) {
+                        CooldownSelector(
+                            listOf(15, 20, 25, 30), uiState.config.strictCooldownSeconds, onStrictCooldown,
+                        )
+                    }
+                }
+            }
+        }
+        item(key = "preferences_stats") {
+            SectionCard {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Cách đếm lượt chặn", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "Gộp các lần chặn liên tiếp trên cùng một nền tảng khi tính thống kê.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    CooldownSelector(listOf(10, 15, 20, 30), uiState.config.statsCooldownSeconds, onStatsCooldown)
+                }
+            }
+        }
+        item(key = "preferences_general") {
+            SectionCard {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton(onClick = onAddTile, modifier = Modifier.fillMaxWidth()) {
+                        Text("Thêm ô MonoFocus vào Cài đặt nhanh")
+                    }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
                     ToggleSettingRow(
-                        title = "Thông báo Toast khi chặn",
-                        subtitle = "Hiện nhắc ngắn 1.5s để phân biệt với lỗi crash ứng dụng.",
+                        title = "Thông báo khi chặn",
+                        subtitle = "Hiện thông báo ngắn khi Trợ năng chặn nội dung.",
                         checked = uiState.config.blockToastEnabled,
                         onCheckedChange = onToggleBlockToast,
                     )
@@ -456,8 +493,8 @@ fun EngineScreen(
             val previewText = remember(dumpText) { dumpText?.take(1200) }
 
             CollapsibleSectionCard(
-                title = "Diagnostic / Node Inspector Dump",
-                subtitle = "Cấu trúc Accessibility gần nhất đã tự động ẩn email, số dài, query URL và text tự do.",
+                title = "Dữ liệu chẩn đoán",
+                subtitle = "Cấu trúc Trợ năng gần nhất đã tự động ẩn email, số dài, query URL và text tự do.",
                 badgeText = "Đã lọc PII",
                 badgeColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 badgeContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
@@ -471,7 +508,7 @@ fun EngineScreen(
                 ) {
                     Text(
                         text = previewText
-                            ?: "Chưa có snapshot nào. Hãy bật Accessibility và mở ứng dụng cần kiểm tra.",
+                            ?: "Chưa có dữ liệu. Hãy bật Trợ năng và mở ứng dụng cần kiểm tra.",
                         style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                         modifier = Modifier
                             .heightIn(max = 220.dp)
@@ -540,13 +577,13 @@ private fun NonRootLayerCard(
                     text = if (isRootModeActive) {
                         "Lớp bổ sung · Trình duyệt & Non-Root (Tùy chọn)"
                     } else {
-                        "Lớp 1 · Non-Root"
+                        "Trợ năng và VPN"
                     },
                     style = MaterialTheme.typography.titleMedium,
                 )
                 if (isRootModeActive) {
                     Text(
-                        text = "Accessibility chỉ cần nếu muốn chặn Shorts/Reels trên trình duyệt; Local DNS VPN không cần nếu đã bật Hosts/Firewall.",
+                        text = "Trợ năng hỗ trợ trình duyệt và các ứng dụng ngoài phạm vi LSPosed. Nếu đã bật Hosts, bạn có thể dành VPN cho ứng dụng khác.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -555,11 +592,11 @@ private fun NonRootLayerCard(
 
             ChecklistHeaderRow(
                 number = "1",
-                title = "AccessibilityService",
+                title = "Trợ năng",
                 subtitle = if (isRootModeActive) {
                     "Tùy chọn để chặn Shorts/Reels/TikTok trên trình duyệt di động."
                 } else {
-                    "Chặn Shorts/Reels trực tiếp trong app và trình duyệt."
+                    "Chặn Shorts và Reels trong ứng dụng và trình duyệt."
                 },
                 pillText = if (status.accessibilityEnabled) "Đã bật" else if (isRootModeActive) "Tùy chọn" else "Chưa bật",
                 pillColor = when {
@@ -579,22 +616,22 @@ private fun NonRootLayerCard(
             ) {
                 Button(
                     onClick = onOpenAccessibilitySettings,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                     modifier = Modifier.weight(1f),
                 ) {
                     Text(
-                        text = "Mở Accessibility",
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        text = "Mở Trợ năng",
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                     )
                 }
                 OutlinedButton(
                     onClick = onOpenAppInfoSettings,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                     modifier = Modifier.weight(1f),
                 ) {
                     Text(
-                        text = "App Info",
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        text = "Thông tin ứng dụng",
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                     )
                 }
             }
@@ -603,14 +640,14 @@ private fun NonRootLayerCard(
 
             ChecklistHeaderRow(
                 number = "2",
-                title = "Local DNS VPN (TikTok)",
-                subtitle = "Chỉ bắt DNS UDP/53 và trả NXDOMAIN, không proxy traffic thường.",
+                title = "DNS VPN (TikTok)",
+                subtitle = "Chỉ lọc DNS qua UDP/53. DNS bảo mật trong trình duyệt có thể bỏ qua bộ lọc này.",
                 pillText = if (status.vpnActive) "Đang chạy" else "Đang tắt",
                 pillColor = if (status.vpnActive) statusColors.emerald else MaterialTheme.colorScheme.onSurfaceVariant,
                 pillContainer = if (status.vpnActive) statusColors.emeraldContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
             )
             ToggleSettingRow(
-                title = "Bật Local DNS VPN",
+                title = "Bật DNS VPN",
                 subtitle = if (isRootModeActive) {
                     "Không bắt buộc khi đang dùng Magisk/KSU Hosts hoặc UID Firewall."
                 } else {
@@ -624,7 +661,7 @@ private fun NonRootLayerCard(
 
             ChecklistHeaderRow(
                 number = "3",
-                title = "Exact Alarm",
+                title = "Báo thức chính xác",
                 subtitle = "Đảm bảo lịch chặn chuyển trạng thái đúng phút.",
                 pillText = if (status.exactAlarmAllowed) "Đã cấp" else "Cần cấp",
                 pillColor = if (status.exactAlarmAllowed) statusColors.emerald else statusColors.amber,
@@ -636,7 +673,7 @@ private fun NonRootLayerCard(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
-                        text = "Cấp quyền Exact Alarm",
+                        text = "Cho phép báo thức chính xác",
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -670,7 +707,7 @@ private fun RootLayerCard(
                     text = if (isRootModeActive) {
                         "Lớp chính · Root / LSPosed / Hosts"
                     } else {
-                        "Lớp 2 · Root / LSPosed / Magisk"
+                        "Root và module"
                     },
                     style = MaterialTheme.typography.titleMedium,
                     maxLines = 1,
@@ -742,7 +779,7 @@ private fun RootLayerCard(
                     )
                     Spacer(modifier = Modifier.size(8.dp))
                     Text(
-                        text = "Cấp quyền Accessibility 1 chạm (Root)",
+                        text = "Cấp quyền Trợ năng 1 chạm (Root)",
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -808,8 +845,8 @@ private fun RootAdvancedCard(
         )
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         ToggleSettingRow(
-            title = "pm suspend --user 0 TikTok (Opt-in)",
-            subtitle = "Mặc định tắt. Nếu gỡ MonoFocus khi đang đóng băng, TikTok sẽ kẹt suspend.",
+            title = "Đóng băng TikTok bằng Root",
+            subtitle = "Mặc định tắt. Nếu gỡ MonoFocus khi đang đóng băng, TikTok sẽ vẫn bị đóng băng.",
             checked = uiState.config.rootSuspendTikTok,
             enabled = controlsEnabled,
             onCheckedChange = onToggleRootSuspendTikTok,
@@ -860,8 +897,6 @@ private fun ChecklistHeaderRow(
                 text = title,
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
             Text(
                 text = subtitle,
@@ -902,5 +937,19 @@ private fun EngineStatusRow(
             color = pillColor,
             containerColor = pillContainer,
         )
+    }
+}
+@Composable
+private fun CooldownSelector(values: List<Int>, selected: Int, onSelect: (Int) -> Unit) {
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        values.forEachIndexed { index, seconds ->
+            SegmentedButton(
+                selected = seconds == selected,
+                onClick = { if (seconds != selected) onSelect(seconds) },
+                shape = SegmentedButtonDefaults.itemShape(index, values.size),
+                icon = {},
+                label = { Text("${seconds}s") },
+            )
+        }
     }
 }

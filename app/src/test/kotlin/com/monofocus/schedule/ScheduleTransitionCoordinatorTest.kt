@@ -26,6 +26,18 @@ class ScheduleTransitionCoordinatorTest {
     private val now = LocalDateTime.of(2026, 12, 20, 12, 0)
 
     @Test
+    fun reportsMissingRootAndClearsWarningAfterRecovery() = runBlocking {
+        val bridge = FakeRootBridge(rootAvailable = false, magiskInstalled = false, suspended = false)
+        val coordinator = createCoordinator(bridge)
+        val config = FocusConfig(operationMode = OperationMode.ROOT, operationModeSelected = true)
+        coordinator.syncRootEnforcement(config, now)
+        assertTrue(coordinator.rootFailures.value.isNotEmpty())
+        bridge.rootAvailable = true
+        coordinator.syncRootEnforcement(config, now)
+        assertTrue(coordinator.rootFailures.value.isEmpty())
+    }
+
+    @Test
     fun appliesRootLayersWhenOperationModeIsRoot() = runBlocking {
         val fakeRoot = FakeRootBridge(rootAvailable = true, magiskInstalled = true, suspended = false)
         val coordinator = createCoordinator(fakeRoot)
@@ -61,6 +73,18 @@ class ScheduleTransitionCoordinatorTest {
         assertEquals(listOf(false), fakeRoot.suspendCalls)
         assertEquals(listOf(false), fakeRoot.firewallCalls)
         assertEquals(listOf(false to false), fakeRoot.hostsSyncCalls)
+        assertEquals(1, fakeRoot.rootCheckCalls)
+
+        // Subsequent NON_ROOT syncs must not re-invoke su after teardown succeeded.
+        coordinator.syncRootEnforcement(config, now)
+        assertEquals(1, fakeRoot.rootCheckCalls)
+        assertEquals(listOf(false), fakeRoot.suspendCalls)
+
+        // Switching back to ROOT re-enables root sync and allows future teardown again.
+        val rootConfig = config.copy(operationMode = OperationMode.ROOT)
+        coordinator.syncRootEnforcement(rootConfig, now)
+        assertEquals(2, fakeRoot.rootCheckCalls)
+        assertEquals(listOf(false, true), fakeRoot.suspendCalls)
     }
 
     @Test
@@ -95,15 +119,19 @@ class ScheduleTransitionCoordinatorTest {
     }
 
     private class FakeRootBridge(
-        private val rootAvailable: Boolean,
+        var rootAvailable: Boolean,
         private val magiskInstalled: Boolean,
         private val suspended: Boolean,
     ) : RootBridge {
+        var rootCheckCalls = 0
         val suspendCalls = mutableListOf<Boolean>()
         val firewallCalls = mutableListOf<Boolean>()
         val hostsSyncCalls = mutableListOf<Pair<Boolean, Boolean>>()
 
-        override suspend fun isRootAvailable(): Boolean = rootAvailable
+        override suspend fun isRootAvailable(): Boolean {
+            rootCheckCalls++
+            return rootAvailable
+        }
         override suspend fun detectRootManager(): RootManagerType = RootManagerType.KERNELSU
         override suspend fun isMagiskModuleInstalled(): Boolean = magiskInstalled
         override suspend fun setTikTokSuspended(suspend: Boolean): RootActionResult {
@@ -130,6 +158,8 @@ class ScheduleTransitionCoordinatorTest {
     private class NoOpSettingsStore : FocusSettingsStore {
         override val settingsFlow: Flow<FocusSettings> = MutableStateFlow(FocusSettings())
         override suspend fun setMasterEnabled(enabled: Boolean) = Unit
+        override suspend fun setSession(session: com.monofocus.core.model.TimedSession?) = Unit
+        override suspend fun applySchedule(targets: Set<BlockTarget>) = Unit
         override suspend fun setTargetMode(target: BlockTarget, mode: BlockMode) = Unit
         override suspend fun setBlockFbWatchUrls(enabled: Boolean) = Unit
         override suspend fun setBlockToastEnabled(enabled: Boolean) = Unit

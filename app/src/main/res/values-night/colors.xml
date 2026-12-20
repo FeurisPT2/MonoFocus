@@ -1,0 +1,5 @@
+<resources>
+    <color name="brand_ink">@color/brand_paper</color>
+    <color name="brand_accent">@color/brand_mint</color>
+    <color name="brand_surface">@color/launcher_background</color>
+</resources>

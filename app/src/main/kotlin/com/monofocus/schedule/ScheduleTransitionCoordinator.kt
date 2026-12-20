@@ -7,6 +7,9 @@ import com.monofocus.core.model.FocusConfig
 import com.monofocus.core.model.OperationMode
 import com.monofocus.core.policy.BlockPolicyEvaluator
 import java.time.LocalDateTime
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * Coordinates schedule transitions and system resyncs (boot, clock/timezone change, app update).
@@ -18,43 +21,55 @@ class ScheduleTransitionCoordinator(
     private val policyEvaluator: BlockPolicyEvaluator,
     private val rootBridge: RootBridge,
 ) {
-    suspend fun handleScheduleTransition(): ScheduleAlarmResult = resyncAll()
+    private val failures = MutableStateFlow<List<String>>(emptyList())
+    private val nonRootTeardownDone = AtomicBoolean(false)
+    val rootFailures = failures.asStateFlow()
 
-    suspend fun resyncAll(): ScheduleAlarmResult {
-        val config: FocusConfig = configRepository.syncNow(notifyListener = false)
+    suspend fun handleScheduleTransition() = resyncAll()
+
+    suspend fun resyncAll() {
+        configRepository.syncNow()
+    }
+
+    suspend fun applyConfig(config: FocusConfig) {
+        // Arm the next alarm before invoking su, which may be waiting on user interaction.
+        alarmScheduler?.scheduleNextTransition(config)
         syncRootEnforcement(config)
-        return alarmScheduler?.scheduleNextTransition(config.schedules)
-            ?: ScheduleAlarmResult.NoUpcomingTransition
     }
 
     suspend fun syncRootEnforcement(
         config: FocusConfig,
         now: LocalDateTime = LocalDateTime.now(),
     ) {
-        if (!rootBridge.isRootAvailable()) return
-
-        if (config.operationMode == OperationMode.NON_ROOT) {
-            if (config.operationModeSelected) {
-                if (rootBridge.isAnyTikTokSuspended()) {
-                    rootBridge.setTikTokSuspended(false)
-                }
-                rootBridge.setTikTokUidFirewall(false)
-                if (rootBridge.isMagiskModuleInstalled()) {
-                    rootBridge.syncMagiskHostsState(hostsEnabled = false, blockActive = false)
-                }
-            }
+        val root = config.operationMode == OperationMode.ROOT
+        if (root) {
+            nonRootTeardownDone.set(false)
+        } else if (!config.operationModeSelected || nonRootTeardownDone.get()) {
+            return
+        }
+        if (!rootBridge.isRootAvailable()) {
+            failures.value = if (root) listOf("Quyền Root") else emptyList()
+            if (!root) nonRootTeardownDone.set(true)
             return
         }
 
-        val tikTokBlockedNow = policyEvaluator.isTargetBlocked(BlockTarget.TIKTOK, config, now)
-        rootBridge.setTikTokSuspended(config.rootSuspendTikTok && tikTokBlockedNow)
-        rootBridge.setTikTokUidFirewall(config.rootUidFirewallTikTok && tikTokBlockedNow)
-
-        if (rootBridge.isMagiskModuleInstalled()) {
-            rootBridge.syncMagiskHostsState(
-                hostsEnabled = config.masterEnabled,
-                blockActive = tikTokBlockedNow,
-            )
+        val failed = mutableListOf<String>()
+        val blocked = root && policyEvaluator.isTargetBlocked(BlockTarget.TIKTOK, config, now)
+        // Try all layers, even if one fails. The helper only releases our own suspensions.
+        if (!rootBridge.setTikTokSuspended(config.rootSuspendTikTok && blocked).success) {
+            failed += "Đóng băng TikTok"
+        }
+        if (!rootBridge.setTikTokUidFirewall(config.rootUidFirewallTikTok && blocked).success) {
+            failed += "Tường lửa UID"
+        }
+        if (rootBridge.isMagiskModuleInstalled() &&
+            !rootBridge.syncMagiskHostsState(hostsEnabled = root && config.masterEnabled, blockActive = blocked).success
+        ) {
+            failed += "Hosts"
+        }
+        failures.value = failed
+        if (!root && failed.isEmpty()) {
+            nonRootTeardownDone.set(true)
         }
     }
 }

@@ -33,7 +33,10 @@ class XposedConfigMirror(
 
     override suspend fun sync(config: FocusConfig, nowMillis: Long): Boolean =
         withContext(ioDispatcher) {
-            val encoded = FocusConfigCodec.encode(config)
+            // The hook only needs times, days and targets. Keep user-written rule names private.
+            val encoded = FocusConfigCodec.encode(
+                config.copy(schedules = config.schedules.map { it.copy(name = "") }),
+            )
             openPrefs().edit()
                 .putString(XposedPrefsContract.KEY_CONFIG_JSON, encoded)
                 .putLong(XposedPrefsContract.KEY_UPDATED_AT_MS, nowMillis)

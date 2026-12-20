@@ -3,7 +3,7 @@ CONFIG_DIR="/data/adb/monofocus"
 CONFIG_FILE="$CONFIG_DIR/config.env"
 HOSTS_SRC="$MODPATH/hosts/tiktok.hosts"
 
-ui_print "- Installing MonoFocus Systemless Hosts & Root Companion (v0.1.3)"
+ui_print "- Installing MonoFocus Systemless Hosts & Root Companion"
 
 mkdir -p "$CONFIG_DIR"
 
@@ -30,6 +30,7 @@ set_perm "$MODPATH/action.sh" 0 0 0755
 set_perm "$MODPATH/apply_hosts.sh" 0 0 0755
 set_perm "$MODPATH/install_apk.sh" 0 0 0755
 set_perm "$MODPATH/hotinstall.sh" 0 0 0755
+set_perm "$MODPATH/uninstall.sh" 0 0 0755
 
 if [ "$BOOTMODE" = "true" ]; then
   export MODULE_HOT_INSTALL_REQUEST=true

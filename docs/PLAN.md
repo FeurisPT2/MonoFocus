@@ -1,5 +1,18 @@
 # Kiến trúc & Kế hoạch Triển khai — MonoFocus
 
+## Cập nhật triển khai 0.3.0
+
+Các giai đoạn bên dưới mô tả đề xuất ban đầu. Dấu chọn thể hiện phần mã đã triển khai. Việc xác nhận hành vi trên từng thiết bị được theo dõi riêng trong [kịch bản kiểm tra Android](DEVICE_CHECKS.md).
+
+| Hạng mục | Cách hoạt động hiện tại |
+| --- | --- |
+| Phiên tạm thời | Công tắc tổng có ưu tiên cao nhất. Tiếp theo là phiên tập trung hoặc nghỉ còn hạn trên nền tảng được chọn, cuối cùng là chế độ 24/7, Lịch hoặc Tắt. Hạn phiên là một thời điểm tuyệt đối. Lịch hằng tuần theo giờ địa phương. |
+| Lịch và Strict Mode | Tính mốc thay đổi sau khi hợp nhất các lịch, kể cả giờ trùng lặp khi đổi giờ mùa hè. Trước khi giảm bảo vệ, so sánh trạng thái hiện tại với kết quả dự kiến. Mở khóa khẩn cấp vẫn có hiệu lực trực tiếp. |
+| LSPosed và Trợ năng | Trạng thái module tổng thể không xác định được phạm vi của từng ứng dụng. Khi nhận đúng báo cáo từ một gói, Trợ năng nhường gói đó trong 1,2 giây. Nếu IPC bị chặn, Trợ năng vẫn hoạt động và thống kê hook có thể thiếu. |
+| Thống kê | Tổng hợp theo ngày trong Room, gộp các sự kiện cùng nền tảng dù đến sai thứ tự. CSV chỉ chứa thời điểm UTC, nền tảng và cơ chế. Thay đổi thiết lập Root không tự tạo lượt chặn vì chưa xác nhận người dùng đã mở ứng dụng. |
+| Root | Tường lửa dùng iptables và ip6tables. Thao tác tự động chỉ gỡ đóng băng khi có dấu của MonoFocus khớp UID. Thiết bị chỉ có nftables cần được kiểm tra riêng. |
+| Kiểm tra trước khi phân phối | Gradle chạy unit test, Lint và đóng gói. CI kiểm tra các script bằng tệp hosts mô phỏng rồi đối chiếu bản APK trong ZIP với đầu ra Release. |
+
 > **Mục tiêu:** Xây dựng ứng dụng Android **MonoFocus** (Kotlin + Jetpack Compose Material 3) chặn triệt để **YouTube Shorts**, **TikTok (App + Web + DNS)** và **Facebook Reels**, phân phối dưới dạng **1 APK Hybrid** (chạy được cả **Non-root** lẫn **Root/LSPosed**) kèm **Magisk / KernelSU Module ZIP**.
 
 ---

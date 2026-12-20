@@ -4,27 +4,34 @@ import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
-import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.DateRange
-import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -36,16 +43,22 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.colorResource
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -55,31 +68,27 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
-import com.monofocus.core.model.BlockMode
-import com.monofocus.core.model.BlockTarget
+import com.monofocus.R
 import com.monofocus.core.model.OperationMode
+import com.monofocus.ui.components.AboutMonoFocus
 import com.monofocus.ui.components.FrictionConfirmDialog
+import com.monofocus.ui.components.MonoFocusBrand
 import com.monofocus.ui.screens.EngineScreen
 import com.monofocus.ui.screens.FocusScreen
 import com.monofocus.ui.screens.ScheduleScreen
 import com.monofocus.ui.screens.StatsScreen
+import com.monofocus.ui.theme.MonoFocusThemeDefaults
 
 private enum class MonoFocusDestination(
     val route: String,
     val label: String,
     val title: String,
-    val icon: ImageVector,
+    @DrawableRes val icon: Int,
 ) {
-    FOCUS("focus", "Bảo vệ", "MonoFocus", Icons.Default.Home),
-    SCHEDULE("schedule", "Lịch", "Lịch trình", Icons.Default.DateRange),
-    STATS("stats", "Thống kê", "Thống kê", Icons.Default.Info),
-    ENGINE("engine", "Engine", "Engine & Root", Icons.Default.Settings),
-}
-
-private enum class PendingFrictionType {
-    DISABLE_MASTER,
-    DISABLE_STRICT_MODE,
-    DISABLE_TARGET,
+    FOCUS("focus", "Bảo vệ", "MonoFocus", R.drawable.ic_nav_protect),
+    SCHEDULE("schedule", "Lịch", "Lịch trình", R.drawable.ic_nav_schedule),
+    STATS("stats", "Thống kê", "Thống kê", R.drawable.ic_nav_stats),
+    ENGINE("engine", "Cài đặt", "Cài đặt bảo vệ", R.drawable.ic_nav_engine),
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -98,21 +107,11 @@ fun MonoFocusApp(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
-    var pendingFrictionKey by rememberSaveable { mutableStateOf<String?>(null) }
-    var pendingFrictionTargetKey by rememberSaveable { mutableStateOf<String?>(null) }
+    val pending by viewModel.confirmation.collectAsStateWithLifecycle()
+    var dailyStatsVisit by rememberSaveable { mutableIntStateOf(0) }
+    var showAbout by rememberSaveable { mutableStateOf(false) }
+    val brandColors = MonoFocusThemeDefaults.statusColors
     var dismissedModePromptThisSession by rememberSaveable { mutableStateOf(false) }
-
-    val pendingFrictionType = pendingFrictionKey?.let { key ->
-        PendingFrictionType.entries.firstOrNull { it.name == key }
-    }
-    val pendingFrictionTarget = pendingFrictionTargetKey?.let { key ->
-        BlockTarget.entries.firstOrNull { it.name == key }
-    }
-
-    fun clearPendingFriction() {
-        pendingFrictionKey = null
-        pendingFrictionTargetKey = null
-    }
 
     val vpnPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult(),
@@ -124,7 +123,7 @@ fun MonoFocusApp(
         }
     }
 
-    DisposableEffect(lifecycleOwner) {
+    DisposableEffect(lifecycleOwner, viewModel) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 viewModel.refreshSystemStatus()
@@ -159,24 +158,45 @@ fun MonoFocusApp(
         }
     }
 
+    if (!uiState.isLoaded) {
+        Box(
+            Modifier.fillMaxSize().background(colorResource(R.color.brand_surface)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Image(painterResource(R.drawable.ic_monofocus), stringResource(R.string.app_name), Modifier.size(96.dp))
+        }
+        return
+    }
+
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         topBar = {
             Column {
                 TopAppBar(
                     title = {
-                        Text(
-                            text = currentDestination.title,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        if (currentDestination == MonoFocusDestination.FOCUS) {
+                            MonoFocusBrand()
+                        } else {
+                            Text(
+                                text = currentDestination.title,
+                                style = MaterialTheme.typography.headlineMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    },
+                    actions = {
+                        if (currentDestination == MonoFocusDestination.FOCUS) {
+                            IconButton(onClick = { showAbout = true }) {
+                                Icon(Icons.Default.Info, stringResource(R.string.about_title))
+                            }
+                        }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = MaterialTheme.colorScheme.background,
                         titleContentColor = MaterialTheme.colorScheme.onBackground,
                     ),
                 )
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             }
         },
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
@@ -190,12 +210,18 @@ fun MonoFocusApp(
                         NavigationBarItem(
                             selected = currentRoute == dest.route,
                             onClick = { navigateTopLevel(dest.route) },
-                            icon = { Icon(imageVector = dest.icon, contentDescription = null) },
+                            icon = { Icon(painterResource(dest.icon), contentDescription = null) },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = MaterialTheme.colorScheme.onPrimary,
+                                selectedTextColor = brandColors.emerald,
+                                indicatorColor = MaterialTheme.colorScheme.primary,
+                            ),
                             label = {
                                 Text(
                                     text = dest.label,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                                    maxLines = 2,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                    style = MaterialTheme.typography.labelSmall,
                                 )
                             },
                         )
@@ -209,27 +235,22 @@ fun MonoFocusApp(
             startDestination = MonoFocusDestination.FOCUS.route,
             modifier = Modifier
                 .fillMaxSize()
+                .wrapContentWidth()
+                .widthIn(max = 680.dp)
                 .consumeWindowInsets(innerPadding),
         ) {
             composable(MonoFocusDestination.FOCUS.route) {
                 FocusScreen(
                     uiState = uiState,
-                    onToggleMaster = { enabled ->
-                        if (!enabled && viewModel.requiresFrictionToDisable()) {
-                            pendingFrictionKey = PendingFrictionType.DISABLE_MASTER.name
-                            pendingFrictionTargetKey = null
-                        } else {
-                            viewModel.setMasterEnabled(enabled)
-                        }
+                    onToggleMaster = viewModel::setMasterEnabled,
+                    onOpenStats = {
+                        dailyStatsVisit++
+                        navigateTopLevel(MonoFocusDestination.STATS.route)
                     },
-                    onSelectTargetMode = { target: BlockTarget, mode: BlockMode ->
-                        if (mode == BlockMode.DISABLED && viewModel.requiresFrictionToDisable(target)) {
-                            pendingFrictionKey = PendingFrictionType.DISABLE_TARGET.name
-                            pendingFrictionTargetKey = target.name
-                        } else {
-                            viewModel.setTargetMode(target, mode)
-                        }
-                    },
+                    onSelectTargetMode = viewModel::setTargetMode,
+                    onStartSession = viewModel::startSession,
+                    onFinishSession = viewModel::finishSession,
+                    onOpenSchedule = { navigateTopLevel(MonoFocusDestination.SCHEDULE.route) },
                     onOpenEngineSetup = {
                         navigateTopLevel(MonoFocusDestination.ENGINE.route)
                     },
@@ -254,17 +275,22 @@ fun MonoFocusApp(
             }
 
             composable(MonoFocusDestination.STATS.route) {
-                StatsScreen(
-                    uiState = uiState,
-                    onClearStats = viewModel::clearStats,
-                    contentPadding = innerPadding,
-                )
+                // Opening today's overview starts a fresh visit, unlike switching tabs.
+                key(dailyStatsVisit) {
+                    StatsScreen(
+                        uiState = uiState,
+                        onClearStats = viewModel::clearStats,
+                        onExportStats = viewModel::exportStats,
+                        onMessage = viewModel::showMessage,
+                        contentPadding = innerPadding,
+                    )
+                }
             }
 
             composable(MonoFocusDestination.ENGINE.route) {
                 EngineScreen(
                     uiState = uiState,
-                    onRefreshStatus = viewModel::refreshSystemStatus,
+                    onRefreshStatus = viewModel::retrySync,
                     onOpenAccessibilitySettings = {
                         launchSafely(
                             Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS),
@@ -275,7 +301,7 @@ fun MonoFocusApp(
                         launchSafely(
                             Intent(
                                 Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                Uri.parse("package:${context.packageName}"),
+                                "package:${context.packageName}".toUri(),
                             ),
                             "Không thể mở thông tin ứng dụng",
                         )
@@ -294,11 +320,11 @@ fun MonoFocusApp(
                     },
                     onToggleVpn = { enable ->
                         if (enable) {
-                            val consent = viewModel.prepareVpnIntent()
-                            if (consent != null) {
-                                vpnPermissionLauncher.launch(consent)
-                            } else {
-                                viewModel.startVpn()
+                            try {
+                                val consent = viewModel.prepareVpnIntent()
+                                if (consent != null) vpnPermissionLauncher.launch(consent) else viewModel.startVpn()
+                            } catch (_: RuntimeException) {
+                                viewModel.showMessage("Không thể mở yêu cầu cấp quyền VPN trên thiết bị này.")
                             }
                         } else {
                             viewModel.stopVpn()
@@ -311,14 +337,10 @@ fun MonoFocusApp(
                     onToggleRootUidFirewallTikTok = viewModel::setRootUidFirewallTikTok,
                     onToggleBlockFbWatch = viewModel::setBlockFbWatchUrls,
                     onToggleBlockToast = viewModel::setBlockToastEnabled,
-                    onToggleStrictMode = { enabled ->
-                        if (!enabled && viewModel.requiresFrictionToDisable()) {
-                            pendingFrictionKey = PendingFrictionType.DISABLE_STRICT_MODE.name
-                            pendingFrictionTargetKey = null
-                        } else {
-                            viewModel.setStrictMode(enabled)
-                        }
-                    },
+                    onToggleStrictMode = { viewModel.setStrictMode(it) },
+                    onStrictCooldown = { viewModel.setStrictMode(true, it) },
+                    onStatsCooldown = viewModel::setStatsCooldown,
+                    onAddTile = { requestMonoFocusTile(context, viewModel::showMessage) },
                     onCopyDiagnosticDump = {
                         val dump = uiState.diagnosticDump ?: return@EngineScreen
                         val clipboard = context.getSystemService(ClipboardManager::class.java)
@@ -343,34 +365,16 @@ fun MonoFocusApp(
         }
     }
 
-    if (pendingFrictionType != null) {
-        val dialogTitle = when (pendingFrictionType) {
-            PendingFrictionType.DISABLE_MASTER -> "Tạm tắt MonoFocus?"
-            PendingFrictionType.DISABLE_STRICT_MODE -> "Tắt Strict Mode?"
-            PendingFrictionType.DISABLE_TARGET -> {
-                val targetName = pendingFrictionTarget?.let(UiFormatters::targetLabel) ?: "nền tảng này"
-                "Tắt chặn $targetName?"
-            }
-        }
+    val confirmation = pending
+    if (confirmation != null) {
         FrictionConfirmDialog(
-            title = dialogTitle,
+            title = confirmation.title,
             cooldownSeconds = uiState.config.strictCooldownSeconds,
-            onConfirm = {
-                val actionType = pendingFrictionType
-                val target = pendingFrictionTarget
-                clearPendingFriction()
-                when (actionType) {
-                    PendingFrictionType.DISABLE_MASTER -> viewModel.setMasterEnabled(false)
-                    PendingFrictionType.DISABLE_STRICT_MODE -> viewModel.setStrictMode(false)
-                    PendingFrictionType.DISABLE_TARGET -> {
-                        if (target != null) {
-                            viewModel.setTargetMode(target, BlockMode.DISABLED)
-                        }
-                    }
-                }
-            },
-            onDismiss = ::clearPendingFriction,
+            onConfirm = viewModel::confirmChange,
+            onDismiss = viewModel::dismissConfirmation,
         )
+    } else if (showAbout) {
+        AboutMonoFocus(onDismiss = { showAbout = false })
     } else if (uiState.shouldPromptOperationMode && !dismissedModePromptThisSession) {
         val managerLabel = UiFormatters.rootManagerLabel(uiState.engineStatus.rootManagerType)
         AlertDialog(
@@ -379,22 +383,22 @@ fun MonoFocusApp(
                 Text(text = "Phát hiện quyền Root ($managerLabel)")
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "MonoFocus đã được cấp quyền Root. Hãy chọn chế độ hoạt động bạn muốn:",
+                        text = "Chọn cách MonoFocus chặn nội dung trên thiết bị này.",
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     Text(
-                        text = "• Chế độ Root (Khuyên dùng): Dùng LSPosed, Magisk/KSU Hosts, UID Firewall — chặn sâu, mượt, không cần bật Local DNS VPN.",
+                        text = "Chế độ Root dùng LSPosed, Magisk/KSU Hosts hoặc tường lửa theo ứng dụng.",
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.Medium,
                     )
                     Text(
-                        text = "• Chế độ Non-Root: Chỉ dùng Accessibility & Local DNS VPN — tắt hoàn toàn can thiệp Hosts/Firewall/LSPosed.",
+                        text = "Chế độ không Root chỉ dùng Trợ năng và VPN nội bộ. Các lớp chặn Root sẽ tạm dừng.",
                         style = MaterialTheme.typography.bodySmall,
                     )
                     Text(
-                        text = "Bạn có thể đổi lại bất cứ lúc nào trong tab Engine.",
+                        text = "Bạn có thể đổi lại bất cứ lúc nào trong mục Cài đặt.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -412,7 +416,7 @@ fun MonoFocusApp(
             dismissButton = {
                 OutlinedButton(onClick = { viewModel.setOperationMode(OperationMode.NON_ROOT) }) {
                     Text(
-                        text = "Dùng Non-Root",
+                        text = "Không dùng Root",
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )

@@ -6,6 +6,7 @@ import android.database.Cursor
 import android.net.Uri
 import android.os.Binder
 import android.os.Bundle
+import android.os.SystemClock
 import com.monofocus.MonoFocusApplication
 import com.monofocus.core.model.BlockMechanism
 import com.monofocus.core.model.BlockTarget
@@ -45,8 +46,15 @@ class StatsReportProvider : ContentProvider() {
         if (!StatsReportCallerValidator.isAuthorizedCaller(callerPackages, reportedPackage)) {
             return null
         }
+        val now = System.currentTimeMillis()
+        if (!StatsReportCallerValidator.validReport(reportedPackage, target, mechanism, timestampMs, now)) {
+            return Bundle.EMPTY
+        }
 
         val app = ctx.applicationContext as? MonoFocusApplication ?: return null
+        val elapsed = SystemClock.elapsedRealtime()
+        if (app.container.hookActivity.isRateLimited(reportedPackage, elapsed)) return Bundle.EMPTY
+        app.container.hookActivity.record(reportedPackage, elapsed - (now - timestampMs))
         ioScope.launch {
             app.container.statsRepository.recordBlockEvent(
                 target = target,

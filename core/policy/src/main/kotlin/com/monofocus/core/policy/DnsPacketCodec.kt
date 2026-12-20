@@ -11,6 +11,10 @@ object DnsPacketCodec {
     private const val DNS_PORT = 53
     private const val MAX_QNAME_LABEL_LENGTH = 63
     private const val MAX_QNAME_TOTAL_LENGTH = 255
+    private const val RESPONSE_AND_OPCODE_MASK = 0xF800
+    private const val RESPONSE_FLAG = 0x8000
+    private const val RCODE_NXDOMAIN = 3
+    private const val RCODE_SERVFAIL = 2
 
     enum class IpVersion {
         IPV4,
@@ -124,10 +128,9 @@ object DnsPacketCodec {
 
         val transactionId = readUInt16(packet, dnsOffset)
         val dnsFlags = readUInt16(packet, dnsOffset + 2)
-        val isResponse = (dnsFlags and 0x8000) != 0
-        if (isResponse) return null
-        val qdCount = readUInt16(packet, dnsOffset + 4)
-        if (qdCount < 1) return null
+        // Only forward a standard query when every question has been checked.
+        if ((dnsFlags and RESPONSE_AND_OPCODE_MASK) != 0) return null
+        if (readUInt16(packet, dnsOffset + 4) != 1) return null
 
         val questionStart = dnsOffset + DNS_HEADER_BYTES
         var cursor = questionStart
@@ -145,7 +148,8 @@ object DnsPacketCodec {
                 return null
             }
             if (cursor + 1 + labelLen > dnsEnd) return null
-            if ((cursor - questionStart) + 1 + labelLen > MAX_QNAME_TOTAL_LENGTH) return null
+            // The terminating zero also counts toward the 255-byte wire limit.
+            if ((cursor - questionStart) + 1 + labelLen >= MAX_QNAME_TOTAL_LENGTH) return null
             val label = String(packet, cursor + 1, labelLen, StandardCharsets.US_ASCII)
             labels.add(label)
             cursor += 1 + labelLen
@@ -172,12 +176,40 @@ object DnsPacketCodec {
         )
     }
 
-    fun buildNxDomainPayload(request: ParsedDnsRequest): ByteArray {
+    /** Match the reply to the original request before injecting it into the tunnel. */
+    fun isResponseFor(request: ParsedDnsRequest, payload: ByteArray): Boolean {
+        val question = request.questionSectionBytes
+        if (payload.size < DNS_HEADER_BYTES + question.size) return false
+        if (readUInt16(payload, 0) != request.transactionId ||
+            (readUInt16(payload, 2) and RESPONSE_AND_OPCODE_MASK) != RESPONSE_FLAG ||
+            readUInt16(payload, 4) != 1
+        ) return false
+
+        // Label length octets are <= 63. Only ASCII letters in QNAME may differ
+        // in case. QTYPE and QCLASS are binary and must match byte-for-byte.
+        for (index in question.indices) {
+            val expected = question[index].toInt()
+            val actual = payload[DNS_HEADER_BYTES + index].toInt()
+            if (expected == actual) continue
+            if (index >= question.size - 4 ||
+                (expected or 0x20) !in 'a'.code..'z'.code ||
+                (expected xor actual) != 0x20
+            ) return false
+        }
+        return true
+    }
+
+    fun buildNxDomainPayload(request: ParsedDnsRequest): ByteArray =
+        errorPayload(request, RCODE_NXDOMAIN)
+
+    fun buildServerFailureResponse(request: ParsedDnsRequest): ByteArray =
+        wrapUdpResponse(request, errorPayload(request, RCODE_SERVFAIL))
+
+    private fun errorPayload(request: ParsedDnsRequest, rcode: Int): ByteArray {
         val question = request.questionSectionBytes
         val response = ByteArray(DNS_HEADER_BYTES + question.size)
         val rdBit = request.dnsFlags and 0x0100
-        // QR=1, preserve RD, RA=1, RCODE=3 (NXDOMAIN)
-        val responseFlags = 0x8000 or rdBit or 0x0080 or 0x0003
+        val responseFlags = RESPONSE_FLAG or rdBit or 0x0080 or rcode
 
         writeUInt16(response, 0, request.transactionId)
         writeUInt16(response, 2, responseFlags)

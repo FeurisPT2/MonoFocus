@@ -31,17 +31,17 @@ data class MonoFocusStatusColors(
 )
 
 object MonoFocusRadii {
-    val Hero = 20.dp
-    val Card = 16.dp
+    val Hero = 24.dp
+    val Card = 18.dp
     val Inner = 12.dp
     val Small = 10.dp
     val Badge = 6.dp
 }
 
 private val DarkStatusColors = MonoFocusStatusColors(
-    emerald = Color(0xFF34D399),
+    emerald = Color(0xFF43E5A0),
     emeraldContainer = Color(0xFF0A291E),
-    emeraldBorder = Color(0xFF34D399).copy(alpha = 0.35f),
+    emeraldBorder = Color(0xFF43E5A0).copy(alpha = 0.35f),
     amber = Color(0xFFFBBF24),
     amberContainer = Color(0xFF2D2006),
     amberBorder = Color(0xFFFBBF24).copy(alpha = 0.38f),
@@ -63,53 +63,53 @@ private val LightStatusColors = MonoFocusStatusColors(
 )
 
 private val MonoDarkColorScheme = darkColorScheme(
-    primary = Color(0xFFF4F4F5),
-    onPrimary = Color(0xFF09090B),
-    primaryContainer = Color(0xFF27272A),
-    onPrimaryContainer = Color(0xFFF4F4F5),
-    secondary = Color(0xFFA1A1AA),
-    onSecondary = Color(0xFF09090B),
-    secondaryContainer = Color(0xFF1F1F23),
-    onSecondaryContainer = Color(0xFFE4E4E7),
-    background = Color(0xFF000000),
-    onBackground = Color(0xFFF4F4F5),
-    surface = Color(0xFF09090B),
-    onSurface = Color(0xFFF4F4F5),
-    surfaceVariant = Color(0xFF141417),
-    onSurfaceVariant = Color(0xFFA1A1AA),
-    surfaceContainerLowest = Color(0xFF000000),
-    surfaceContainerLow = Color(0xFF111113),
-    surfaceContainer = Color(0xFF18181B),
-    surfaceContainerHigh = Color(0xFF1F1F23),
-    surfaceContainerHighest = Color(0xFF27272A),
-    outline = Color(0xFF3F3F46),
-    outlineVariant = Color(0xFF27272A),
+    primary = Color(0xFF43E5A0),
+    onPrimary = Color(0xFF072518),
+    primaryContainer = Color(0xFF164435),
+    onPrimaryContainer = Color(0xFFC2FFE3),
+    secondary = Color(0xFFA9C6BA),
+    onSecondary = Color(0xFF11291F),
+    secondaryContainer = Color(0xFF204738),
+    onSecondaryContainer = Color(0xFFADF6D4),
+    background = Color(0xFF0B1010),
+    onBackground = Color(0xFFF5FAF7),
+    surface = Color(0xFF101717),
+    onSurface = Color(0xFFF5FAF7),
+    surfaceVariant = Color(0xFF1D2926),
+    onSurfaceVariant = Color(0xFFADC1B9),
+    surfaceContainerLowest = Color(0xFF080D0D),
+    surfaceContainerLow = Color(0xFF141D1B),
+    surfaceContainer = Color(0xFF1A2523),
+    surfaceContainerHigh = Color(0xFF22302D),
+    surfaceContainerHighest = Color(0xFF303F3B),
+    outline = Color(0xFF82978F),
+    outlineVariant = Color(0xFF2B3936),
     error = Color(0xFFF87171),
     onError = Color(0xFF450A0A),
 )
 
 private val MonoLightColorScheme = lightColorScheme(
-    primary = Color(0xFF111113),
+    primary = Color(0xFF047857),
     onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFE4E4E7),
-    onPrimaryContainer = Color(0xFF111113),
-    secondary = Color(0xFF52525B),
+    primaryContainer = Color(0xFFD1FAE5),
+    onPrimaryContainer = Color(0xFF064B35),
+    secondary = Color(0xFF406457),
     onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFF4F4F5),
-    onSecondaryContainer = Color(0xFF18181B),
-    background = Color(0xFFFAFAFA),
-    onBackground = Color(0xFF111113),
-    surface = Color(0xFFFAFAFA),
-    onSurface = Color(0xFF111113),
-    surfaceVariant = Color(0xFFF0F0F2),
-    onSurfaceVariant = Color(0xFF52525B),
+    secondaryContainer = Color(0xFFD1FAE5),
+    onSecondaryContainer = Color(0xFF08553C),
+    background = Color(0xFFF5FAF7),
+    onBackground = Color(0xFF0B1010),
+    surface = Color(0xFFFFFFFF),
+    onSurface = Color(0xFF0B1010),
+    surfaceVariant = Color(0xFFE7F1EC),
+    onSurfaceVariant = Color(0xFF496158),
     surfaceContainerLowest = Color(0xFFFFFFFF),
-    surfaceContainerLow = Color(0xFFF4F4F5),
-    surfaceContainer = Color(0xFFEEEEF0),
-    surfaceContainerHigh = Color(0xFFE4E4E7),
-    surfaceContainerHighest = Color(0xFFD4D4D8),
-    outline = Color(0xFFD4D4D8),
-    outlineVariant = Color(0xFFE4E4E7),
+    surfaceContainerLow = Color(0xFFFFFFFF),
+    surfaceContainer = Color(0xFFECF5F0),
+    surfaceContainerHigh = Color(0xFFE2EFE8),
+    surfaceContainerHighest = Color(0xFFD6E7DE),
+    outline = Color(0xFF71867D),
+    outlineVariant = Color(0xFFD9E6DF),
     error = Color(0xFFB91C1C),
     onError = Color(0xFFFFFFFF),
 )
@@ -151,8 +151,8 @@ private val MonoTypography = Typography(
         fontWeight = FontWeight.Normal,
     ),
     bodySmall = TextStyle(
-        fontSize = 12.sp,
-        lineHeight = 16.sp,
+        fontSize = 13.sp,
+        lineHeight = 19.sp,
         fontWeight = FontWeight.Normal,
     ),
     labelLarge = TextStyle(
@@ -166,10 +166,10 @@ private val MonoTypography = Typography(
         fontWeight = FontWeight.Medium,
     ),
     labelSmall = TextStyle(
-        fontSize = 11.sp,
-        lineHeight = 14.sp,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
         fontWeight = FontWeight.Medium,
-        letterSpacing = 0.4.sp,
+        letterSpacing = 0.1.sp,
     ),
 )
 

@@ -4,14 +4,14 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
+import androidx.core.net.toUri
 import android.os.Build
 import android.provider.Settings
-import com.monofocus.core.model.ScheduleRule
-import com.monofocus.core.policy.ScheduleEvaluator
+import com.monofocus.core.model.FocusConfig
+import com.monofocus.core.policy.BlockPolicyEvaluator
 import com.monofocus.receiver.ScheduleAlarmReceiver
 import java.time.LocalDateTime
-import java.time.ZoneId
+import java.time.ZonedDateTime
 
 sealed interface ScheduleAlarmResult {
     data object NoUpcomingTransition : ScheduleAlarmResult
@@ -36,18 +36,18 @@ class ScheduleAlarmScheduler(
     }
 
     fun scheduleNextTransition(
-        rules: List<ScheduleRule>,
-        now: LocalDateTime = LocalDateTime.now(),
-        zoneId: ZoneId = ZoneId.systemDefault(),
+        config: FocusConfig,
+        now: ZonedDateTime = ZonedDateTime.now(),
     ): ScheduleAlarmResult {
-        val nextTransition = ScheduleEvaluator.nextTransitionTime(rules, now)
-        if (nextTransition == null) {
+        val instant = BlockPolicyEvaluator().nextAlarm(config, now)
+        if (instant == null) {
             cancel()
             return ScheduleAlarmResult.NoUpcomingTransition
         }
 
         val manager = alarmManager ?: return ScheduleAlarmResult.NoUpcomingTransition
-        val triggerAtMillis = nextTransition.atZone(zoneId).toInstant().toEpochMilli()
+        val triggerAtMillis = instant.toEpochMilli()
+        val nextTransition = LocalDateTime.ofInstant(instant, now.zone)
         val pendingIntent = buildPendingIntent()
 
         if (canScheduleExactAlarms()) {
@@ -84,7 +84,7 @@ class ScheduleAlarmScheduler(
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             Intent(
                 Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
-                Uri.parse("package:${appContext.packageName}"),
+                "package:${appContext.packageName}".toUri(),
             )
         } else {
             null
